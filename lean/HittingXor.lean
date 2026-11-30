@@ -52,4 +52,6 @@ import HittingXor.RegroupTransport
 import HittingXor.RegroupMatch
 import HittingXor.CountConservation
 import HittingXor.CountTerms
+import HittingXor.CountFamily
+import HittingXor.AdaptiveCap
 import HittingXor.CompactEncoding

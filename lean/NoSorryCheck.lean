@@ -318,3 +318,12 @@ import HittingXor
 #print axioms HittingXor.ER.emitWeightedSplitWitness
 #print axioms HittingXor.ER.emitPivotSplitTerm
 #print axioms HittingXor.ER.emitUnpivotedSplitTerm
+#print axioms HittingXor.ER.SourceCountTerm.retain
+#print axioms HittingXor.ER.emitStageSplitTerm
+#print axioms HittingXor.ER.SourceCountTerms.retain
+#print axioms HittingXor.ER.SourceCountTerms.witnesses
+#print axioms HittingXor.ER.SourceCountTerms.lengthEq
+#print axioms HittingXor.ER.emitStageSplitTerms
+#print axioms HittingXor.ER.stagePlanParent
+#print axioms HittingXor.ER.emitCertificateBoundary
+#print axioms HittingXor.ER.emitAdaptiveCapEdge

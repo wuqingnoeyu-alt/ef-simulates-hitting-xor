@@ -762,6 +762,7 @@ theorem emitPivotPairStage (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
         m ≤ base+ws.length*(5*r)+r ∧ Bounded m g ∧
         e.cost ≤ ws.length*(5*r)+r+8*jobs+ws.length*(jobs*(128*(35*r+21)))+
           3*(k*(k+1))+110*k+28 ∧
+        (∀ c ∈ p.output [], c ∈ g) ∧
         (∀ c ∈ ext (hits 1).val ((hits 0).val,true) (selector.val,false), c ∈ g) ∧
         (∀ c ∈ ext (hits 2).val ((hits 0).val,true) (selector.val,true), c ∈ g) ∧
         [((hits 1).val,false),((hits 2).val,false)] ∈ g ∧
@@ -845,7 +846,7 @@ theorem emitPivotPairStage (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
       simp only [List.mem_cons,List.not_mem_nil,or_false] at ha
     all_goals rcases ha with rfl | rfl | rfl
     all_goals first | exact outWire.isLt | exact (hits 0).isLt | exact (sel false).isLt
-  refine ⟨m,all,hits,sel false,out,total,?_,arena,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨m,all,hits,sel false,out,total,?_,arena,?_,?_,?_,?_,?_,?_,?_⟩
   · change m ≤ base+ws.length*(5*r)+r
     change mid = base+ws.length*(5*r) at sz
     omega
@@ -858,6 +859,10 @@ theorem emitPivotPairStage (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
     change scan.cost ≤ 8*jobs+ws.length*(jobs*(128*(35*r+21))) at sc
     change mid = base+ws.length*(5*r) at sz
     omega
+  · intro clause hc
+    have : clause ∈ hitCircuit.output (rows.output []) := (rows.outputThen hitCircuit []).symm ▸ hc
+    exact tail.keep _ (hitCircuit.outputMonotone
+      (fun q hq => start.keep _ (rows.outputMonotone (fun _ h => by simp at h) _ hq)) _ this)
   · intro q hq
     exact keepGate (hits 1) false q hq (closure.keep _ (right.keep _ (lo q hq)))
   · intro q hq
@@ -926,7 +931,8 @@ theorem emitNoPivotMask (ws : List Nat) (s : Affine.Summary)
     (small : ∀ j ∈ ws, j < base) (hf : Bounded base f) :
     let cap := rectangleCap [(Affine.advance s).rows]
     ∃ m, ∃ p : Circuit base m, ∃ hit : Fin m, ∃ g, ∃ e : Emission f g,
-      Bounded m g ∧
+      Bounded m g ∧ m ≤ base+ws.length*(5*cap)+cap ∧
+      (∀ c ∈ p.output [], c ∈ g) ∧
       e.cost ≤ ws.length*(5*cap)+cap+cap*(cap+1) ∧
       (Affine.advance s).free = s.free+1 ∧
       (∀ v, v truth.val = true → v zero.val = false →
@@ -939,7 +945,11 @@ theorem emitNoPivotMask (ws : List Nat) (s : Affine.Summary)
     emitStageMasks ws targets small truth zero hf
   let idx : Fin targets.length := ⟨0,by simp [targets]⟩
   let stage : Emission (p.output f) g := .batch t .nil
-  refine ⟨m,p,hits idx,g,(p.emit hf).append stage,arena,?_,?_,?_⟩
+  have bs : m ≤ base+ws.length*(5*rectangleCap targets)+rectangleCap targets := by
+    simpa only [targets,List.length_cons,List.length_nil,Nat.zero_add,Nat.one_mul] using size
+  refine ⟨m,p,hits idx,g,(p.emit hf).append stage,arena,bs,?_,?_,?_,?_⟩
+  · intro c hc
+    exact stage.keep _ (p.outputMonotone (fun _ h => by simp at h) _ hc)
   · have pc := p.emitCost hf
     change (p.emit hf).cost + base = m at pc
     simp only [targets,List.length_cons,List.length_nil,Nat.zero_add,Nat.one_mul] at size tc

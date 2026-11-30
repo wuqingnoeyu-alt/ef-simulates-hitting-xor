@@ -78,7 +78,7 @@ theorem emitPivotSplitTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
     ∃ mid m, ∃ p : Circuit base mid, ∃ hits : Wiring 3 mid, ∃ z : Fin mid,
       ∃ term : SplitCount m w, ∃ g, ∃ e : Emission f g,
       Bounded m g ∧ base ≤ m ∧ m ≤ base+ws.length*(5*r)+r+11*w ∧
-      term.Witness g zero.val ∧
+      (∀ c ∈ p.output [], c ∈ g) ∧ z.val = zero.val ∧ term.Witness g zero.val ∧
       term.parent.raw = (hitWord w shift z (hits 0)).raw ∧
       term.left.raw = (hitWord w shift z (hits 1)).raw ∧
       term.right.raw = (hitWord w shift z (hits 2)).raw ∧
@@ -87,7 +87,7 @@ theorem emitPivotSplitTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
           ∀ b : Bool, p.evaluate v (hits (branchTag b)).val = Affine.holds rs (b :: ws.map v)) ∧
       e.cost ≤ ws.length*(5*r)+r+8*jobs+ws.length*(jobs*(128*(35*r+21)))+
         3*(k*(k+1))+110*k+28+11*w+(2*w)*((77*w+21)*16)+2*w := by
-  obtain ⟨mid,m,p,q,hits,z,sum,h,pre,bh,ms,pc,sem,gates,he,_,shape,hz,eqs⟩ :=
+  obtain ⟨mid,m,p,q,hits,z,sum,h,pre,bh,ms,pc,sem,maskDefs,gates,he,_,shape,hz,eqs⟩ :=
     emitPivotBoundaryTerm ws rs pivot pHead truth zero truthUnit zeroUnit small hf w shift fits
   subst m
   have bounds : base ≤ (buildWord (pairWords (hitWord w shift z (hits 1))
@@ -105,7 +105,7 @@ theorem emitPivotSplitTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
   obtain ⟨term,g,e,bg,pp,ll,rr,wit,cost⟩ :=
     emitWeightedSplitWitness (hitWord w shift z (hits 0)) (hitWord w shift z (hits 1))
       (hitWord w shift z (hits 2)) z h bh gates rel
-  refine ⟨mid,_,p,hits,z,term,g,pre.append e,bg,bounds,ms,hz ▸ wit,pp,ll,rr,sem,?_⟩
+  refine ⟨mid,_,p,hits,z,term,g,pre.append e,bg,bounds,ms,fun c hc => e.keep _ (maskDefs c hc),hz,hz ▸ wit,pp,ll,rr,sem,?_⟩
   rw [Emission.costAppend]
   omega
 
@@ -117,14 +117,15 @@ theorem emitUnpivotedSplitTerm (ws : List Nat) (s : Affine.Summary)
     (small : ∀ j ∈ ws, j < base) (hf : Bounded base f) (w : Nat) (fits : s.free+1 < w) :
     let cap := rectangleCap [(Affine.advance s).rows]
     ∃ mid m, ∃ p : Circuit base mid, ∃ hit z : Fin mid, ∃ term : SplitCount m w,
-      ∃ g, ∃ e : Emission f g, Bounded m g ∧ base ≤ m ∧ term.Witness g zero.val ∧
+      ∃ g, ∃ e : Emission f g, Bounded m g ∧ base ≤ m ∧ m ≤ base+ws.length*(5*cap)+cap+11*w ∧
+      (∀ c ∈ p.output [], c ∈ g) ∧ z.val = zero.val ∧ term.Witness g zero.val ∧
       term.parent.raw = (hitWord w (Affine.advance s).free z hit).raw ∧
       term.left.raw = (hitWord w s.free z hit).raw ∧ term.right.raw = (hitWord w s.free z hit).raw ∧
       (∀ v, v truth.val = true → v zero.val = false →
         p.evaluate v hit.val = Affine.holds (Affine.advance s).rows (ws.map v) ∧
         ∀ b : Bool, p.evaluate v hit.val = Affine.holds s.rows (b :: ws.map v)) ∧
       e.cost ≤ ws.length*(5*cap)+cap+cap*(cap+1)+11*w+(2*w)*((77*w+21)*4)+2*w := by
-  obtain ⟨mid,p,hit,z,h,pre,bh,seed,pc,sem,gates,eqs⟩ :=
+  obtain ⟨mid,p,hit,z,h,pre,bh,ms,maskDefs,seed,pc,sem,gates,eqs⟩ :=
     emitUnpivotedBoundaryTerm ws s hp truth zero hz small hf w fits
   let a := hitWord w s.free z hit
   let par := hitWord w (Affine.advance s).free z hit
@@ -134,7 +135,7 @@ theorem emitUnpivotedSplitTerm (ws : List Nat) (s : Affine.Summary)
     have y := q.size
     omega
   obtain ⟨term,g,e,bg,pp,ll,rr,wit,ec⟩ := emitWeightedSplitWitness par a a z h bh gates eqs
-  refine ⟨mid,q.finish,p,hit,z,term,g,pre.append e,bg,bounds,seed ▸ wit,pp,ll,rr,sem,?_⟩
+  refine ⟨mid,q.finish,p,hit,z,term,g,pre.append e,bg,bounds,ms,fun c hc => e.keep _ (maskDefs c hc),seed,seed ▸ wit,pp,ll,rr,sem,?_⟩
   rw [Emission.costAppend]
   omega
 

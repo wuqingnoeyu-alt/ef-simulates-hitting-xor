@@ -296,6 +296,7 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
         (∀ v, v truth.val = true → v zero.val = false →
           p.evaluate v (hits 0).val = Affine.holds (rs.map (Affine.eliminate rs[pivot.val])) (ws.map v) ∧
           ∀ b : Bool, p.evaluate v (hits (branchTag b)).val = Affine.holds rs (b :: ws.map v)) ∧
+        (∀ c ∈ p.output [], c ∈ out) ∧
         (let expected := hitWord width shift z (hits 0)
          let add := buildWord (pairWords (hitWord width shift z (hits 1)) (hitWord width shift z (hits 2))) z
          (∀ c ∈ add.circuit.output [], c ∈ out) ∧
@@ -308,7 +309,7 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
   let k := rs.length
   let r := 3*k
   let jobs := 2*k+1
-  obtain ⟨mid,p,hits,sel,g,e,sz,bg,ec,lo,hi,apart,union,sem⟩ :=
+  obtain ⟨mid,p,hits,sel,g,e,sz,bg,ec,maskDefs,lo,hi,apart,union,sem⟩ :=
     emitPivotPairStage ws rs pivot pHead truth zero truthUnit zeroUnit small hf
   have grow : base ≤ mid := by
     have cost := p.emitCost hf
@@ -328,7 +329,7 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
   let after : Emission (q.circuit.output g) out := .batch tr .nil
   let total := e.append ((q.circuit.emit bg).append after)
   refine ⟨mid,q.finish,p,q.circuit,hits,z,sum,out,total,arena,?_,?_,
-    (fun v h1 h0 => ⟨(sem v h1 h0).1,(sem v h1 h0).2.1⟩),?_⟩
+    (fun v h1 h0 => ⟨(sem v h1 h0).1,(sem v h1 h0).2.1⟩),?_,?_⟩
   · change mid ≤ base+ws.length*(5*r)+r at sz
     change _ ≤ base+ws.length*(5*r)+r+11*width
     omega
@@ -340,6 +341,7 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
     change _ ≤ ws.length*(5*r)+r+8*jobs+ws.length*(jobs*(128*(35*r+21)))+
       3*(k*(k+1))+110*k+28+11*width+(2*width)*((77*width+21)*16)
     omega
+  · exact fun c hc => after.keep _ (q.circuit.keep _ _ (maskDefs c hc))
   · refine ⟨fun c hc => after.keep _ (q.circuit.outputMonotone (fun _ h => by simp at h) c hc),rfl,rfl,rfl,rfl,?_⟩
     intro i bit
     apply keep _ (eqs i bit)
@@ -362,7 +364,8 @@ theorem emitUnpivotedBoundaryTerm (ws : List Nat) (s : Affine.Summary)
       let target := hitWord width (Affine.advance s).free z hit
       let q := buildWord (pairWords input input) z
       ∃ g, ∃ e : Emission f g,
-        Bounded q.finish g ∧ z.val = zero.val ∧
+        Bounded q.finish g ∧ q.finish ≤ base+ws.length*(5*cap)+cap+11*width ∧
+        (∀ c ∈ p.output [], c ∈ g) ∧ z.val = zero.val ∧
         e.cost ≤ ws.length*(5*cap)+cap+cap*(cap+1)+11*width+(2*width)*((77*width+21)*4) ∧
         (∀ v, v truth.val = true → v zero.val = false →
           p.evaluate v hit.val = Affine.holds (Affine.advance s).rows (ws.map v) ∧
@@ -373,7 +376,7 @@ theorem emitUnpivotedBoundaryTerm (ws : List Nat) (s : Affine.Summary)
           (target.ids[i.val]'(by rw [target.length]; exact i.isLt)).val) := by
   dsimp only
   let cap := rectangleCap [(Affine.advance s).rows]
-  obtain ⟨mid,p,hit,g,e,bg,cost,shift,sem⟩ := emitNoPivotMask ws s noPivot truth zero small hf
+  obtain ⟨mid,p,hit,g,e,bg,midSize,maskDefs,cost,shift,sem⟩ := emitNoPivotMask ws s noPivot truth zero small hf
   have start := p.emitCost hf
   have grow : base ≤ mid := by omega
   let z := wordUp grow zero
@@ -384,7 +387,12 @@ theorem emitUnpivotedBoundaryTerm (ws : List Nat) (s : Affine.Summary)
   obtain ⟨out,tr,arena,price,keep⟩ := t.keepArena (q.circuit.outputBound bg)
   let after : Emission (q.circuit.output g) out := .batch tr .nil
   let total := e.append ((q.circuit.emit bg).append after)
-  refine ⟨mid,p,hit,z,out,total,arena,rfl,?_,sem,?_,?_⟩
+  have qs : q.finish = mid+11*width := by simpa only [pairWordsSize] using q.size
+  refine ⟨mid,p,hit,z,out,total,arena,?_,
+    fun c hc => after.keep _ (q.circuit.keep _ _ (maskDefs c hc)),rfl,?_,sem,?_,?_⟩
+  · change q.finish ≤ base+ws.length*(5*cap)+cap+11*width
+    change mid ≤ base+ws.length*(5*cap)+cap at midSize
+    omega
   · have qc := q.circuit.emitCost bg
     have qs : q.finish = mid+11*width := by simpa only [pairWordsSize] using q.size
     change (q.circuit.emit bg).cost+mid = q.finish at qc
