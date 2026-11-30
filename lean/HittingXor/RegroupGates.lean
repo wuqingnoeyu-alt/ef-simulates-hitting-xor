@@ -2,6 +2,7 @@ import HittingXor.StateClauses
 import HittingXor.CircuitWiring
 import HittingXor.Words
 import HittingXor.TraceArena
+import HittingXor.TwinGates
 
 namespace HittingXor.ER
 
@@ -331,17 +332,36 @@ theorem regroupBitsRipple (xs : List (Fin 4 -> Bool)) (s : Fin 8 -> Bool) :
     · apply congrArg (List.cons _)
       exact h.2
 
+/-- Exact chronological wiring of a regroup run. The witness refers
+    only to already allocated definition clauses, not to arithmetic
+    semantic statements or to the proof of the invariant. -/
+inductive RegroupFrames (f : Cnf) : (Fin 8 → Nat) → List (Fin 4 → Nat) → List (Nat × Nat) → Prop
+  | nil {prior} : RegroupFrames f prior [] []
+  | cons {prior x xs pairs} (ids : Nat → Nat) :
+      regroupColumn.Realized f ids →
+      (∀ i : Fin 8, ids i.val = prior i) →
+      (∀ j : Fin 4, ids (8+j.val) = x j) →
+      RegroupFrames f (fun i => ids (regroupOutput i).val) xs pairs →
+      RegroupFrames f prior (x::xs) ((ids (regroupOutput 6).val,ids (regroupOutput 7).val)::pairs)
+
+theorem RegroupFrames.mono (h : RegroupFrames f start xs pairs)
+    (inc : ∀ c ∈ f, c ∈ g) : RegroupFrames g start xs pairs := by
+  induction h with
+  | nil => exact .nil
+  | cons ids gate seed inputs rest ih => exact .cons ids (gate.mono inc) seed inputs ih
+
 set_option maxHeartbeats 2500000 in
 /-- One shared circuit over an arbitrary number of columns. Every pair
     is retained separately and its two equality clauses are emitted on
     the very same output IDs. No assumed word-equality or duplicate
     sum circuit is needed. -/
-theorem regroupRun (xs : List (Fin 4 -> Nat))
+theorem regroupRunWithFrames (xs : List (Fin 4 -> Nat))
     (inputs : ∀ a ∈ xs, ∀ i, a i < base) (prior : Wiring 8 base)
     (initial : ∀ row, regroupState row = false ->
       forbidState (fun j => (prior j).val) row ∈ f) :
     ∃ finish, ∃ p : Circuit base finish, ∃ pairs : List (Nat × Nat),
       finish = base + 66*xs.length ∧ pairs.length = xs.length ∧
+      RegroupFrames (p.output []) (fun j => (prior j).val) xs pairs ∧
       (∀ ij ∈ pairs, ij.1 < finish ∧ ij.2 < finish) ∧
       (∀ v : Valuation,
         pairs.map (fun ij => (p.evaluate v ij.1,p.evaluate v ij.2)) =
@@ -351,7 +371,7 @@ theorem regroupRun (xs : List (Fin 4 -> Nat))
           [(ij.1,true),(ij.2,false)] ∈ g) ∧ t.cost ≤ 522204668*xs.length := by
   induction xs generalizing base f with
   | nil =>
-    exact ⟨base,.stop,[],by simp,rfl,(by simp),(by intro v; rfl),f,.nil,(by simp),(by simp [Trace.cost])⟩
+    exact ⟨base,.stop,[],by simp,rfl,.nil,(by simp),(by intro v; rfl),f,.nil,(by simp),(by simp [Trace.cost])⟩
   | cons x rest ih =>
     let w : Wiring 12 base := fun j =>
       if h : j.val < 8 then prior ⟨j.val,h⟩
@@ -381,7 +401,7 @@ theorem regroupRun (xs : List (Fin 4 -> Nat))
     have newRest (y : Fin 4 -> Nat) (hm : y ∈ rest) (i : Fin 4) : y i < q.finish := by
       have := oldRest y hm i
       omega
-    obtain ⟨finish,p,tail,sz,len,hBound,ev,endCnf,u,last,szU⟩ := ih newRest next (fun row bad => a.keep _ (pruned row bad))
+    obtain ⟨finish,p,tail,sz,len,frames,hBound,ev,endCnf,u,last,szU⟩ := ih newRest next (fun row bad => a.keep _ (pruned row bad))
     let seq := q.circuit.thenDo p
     have keepQ : (regroupColumn.instantiate w).finish ≤ finish := by
       change q.finish ≤ finish
@@ -393,10 +413,35 @@ theorem regroupRun (xs : List (Fin 4 -> Nat))
     have future : ∀ c, c ∈ p.output withEq -> c ∈ g1 :=
       p.outputSub (q.circuit.output f) withEq g1 t1.keep inc1
     obtain ⟨g2,t2,inc2,c2⟩ := u.rebase g1 future
-    refine ⟨finish,seq,both::tail,?_,?_,?_,?_,g2,same.symm ▸ t1.thenDo t2,?_,?_⟩
+    refine ⟨finish,seq,both::tail,?_,?_,?_,?_,?_,g2,same.symm ▸ t1.thenDo t2,?_,?_⟩
     · simp only [List.length_cons,Nat.mul_add,Nat.mul_one]
       omega
     · simp [len]
+    · have gatesOut : seq.output [] = p.output (q.circuit.output []) := q.circuit.outputThen p []
+      have midKeep (c : Clause) (hc : c ∈ q.circuit.output []) : c ∈ seq.output [] :=
+        gatesOut.symm ▸ p.keep _ _ hc
+      have restKeep (c : Clause) (hc : c ∈ p.output []) : c ∈ seq.output [] :=
+        gatesOut.symm ▸ p.outputSub (q.circuit.output []) [] (p.output (q.circuit.output []))
+          (fun _ h => h) (by simp) c hc
+      have gate : regroupColumn.Realized (seq.output []) q.ids :=
+        (regroupColumn.instantiateRealized w []).mono midKeep
+      have cid (i : Fin 8) : q.ids i.val = (prior i).val := by
+        have hi : i.val < 12 := by have := i.isLt; omega
+        have ev := regroupColumn.instantiateOldOutput w ⟨i.val,by omega⟩ hi
+        show q.ids i.val = _
+        simp only [Instance.ids,show i.val < 78 by have := i.isLt; omega,dif_pos]
+        exact ev.trans (congrFun old i)
+      have inid (j : Fin 4) : q.ids (8+j.val) = x j := by
+        have hj : 8+j.val < 12 := by have := j.isLt; omega
+        have ev := regroupColumn.instantiateOldOutput w ⟨8+j.val,by omega⟩ hj
+        simp only [Instance.ids,show 8+j.val < 78 by have := j.isLt; omega,dif_pos]
+        exact ev.trans (congrFun input j)
+      have outid (j : Fin 8) : q.ids (regroupOutput j).val = (next j).val := by
+        simp [Instance.ids,(regroupOutput j).isLt,next,regroupWire,q]
+      have e : (fun j => q.ids (regroupOutput j).val) = fun j => (next j).val := funext outid
+      have left := RegroupFrames.cons q.ids gate cid inid
+        (e.symm ▸ frames.mono restKeep)
+      simpa [both,outid] using left
     · intro ij hm
       rcases List.mem_cons.mp hm with e | m
       · subst ij
@@ -440,9 +485,25 @@ theorem regroupRun (xs : List (Fin 4 -> Nat))
       simp only [List.length_cons,Nat.mul_add,Nat.mul_one]
       omega
 
+theorem regroupRun (xs : List (Fin 4 -> Nat))
+    (inputs : ∀ a ∈ xs, ∀ i, a i < base) (prior : Wiring 8 base)
+    (initial : ∀ row, regroupState row = false ->
+      forbidState (fun j => (prior j).val) row ∈ f) :
+    ∃ finish, ∃ p : Circuit base finish, ∃ pairs : List (Nat × Nat),
+      finish = base + 66*xs.length ∧ pairs.length = xs.length ∧
+      (∀ ij ∈ pairs, ij.1 < finish ∧ ij.2 < finish) ∧
+      (∀ v : Valuation,
+        pairs.map (fun ij => (p.evaluate v ij.1,p.evaluate v ij.2)) =
+          regroupBits (fun j => v (prior j).val) (xs.map fun a i => v (a i))) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        (∀ ij ∈ pairs, [(ij.1,false),(ij.2,true)] ∈ g ∧
+          [(ij.1,true),(ij.2,false)] ∈ g) ∧ t.cost ≤ 522204668*xs.length := by
+  obtain ⟨fini,p,pairs,sz,len,_,rng,ev,g,t,all,tc⟩ := regroupRunWithFrames xs inputs prior initial
+  exact ⟨fini,p,pairs,sz,len,rng,ev,g,t,all,tc⟩
+
 /-- Generate word regrouping as an ER emission. Its only seed premise is
     the ordinary zero-unit wire; the original word inputs may alias. -/
-theorem emitRegroupWords (xs : List (Fin 4 -> Nat))
+theorem emitRegroupWordsWithFrames (xs : List (Fin 4 -> Nat))
     (inputs : ∀ a ∈ xs, ∀ i, a i < base) (hf : Bounded base f)
     (zero : Fin base) (hz : [(zero.val,false)] ∈ f) :
     ∃ finish, ∃ p : Circuit base finish, ∃ pairs : List (Nat × Nat),
@@ -452,21 +513,24 @@ theorem emitRegroupWords (xs : List (Fin 4 -> Nat))
         pairs.map (fun ij => (p.evaluate v ij.1,p.evaluate v ij.2)) =
           regroupBits (fun _ => false) (xs.map fun a i => v (a i))) ∧
       ∃ g, ∃ out : Emission f g, Bounded finish g ∧
+        RegroupFrames g (fun _ => zero.val) xs pairs ∧
         (∀ ij ∈ pairs, [(ij.1,false),(ij.2,true)] ∈ g ∧
           [(ij.1,true),(ij.2,false)] ∈ g) ∧
         out.cost ≤ 256 + 522204734*xs.length := by
   let prior : Wiring 8 base := fun _ => zero
   obtain ⟨stem,t,ini,n⟩ := seedStateFromUnits regroupState (fun _ => false)
     (by decide) (fun j => (prior j).val) (fun _ => hz)
-  obtain ⟨finish,p,ps,shape,len,hBound,ev,g,u,all,sz⟩ := regroupRun xs inputs prior ini
+  obtain ⟨finish,p,ps,shape,len,frames,hBound,ev,g,u,all,sz⟩ := regroupRunWithFrames xs inputs prior ini
   obtain ⟨g1,t1,inc1,c1⟩ := t.rebase (p.output f) (p.keep _)
   have next : ∀ c ∈ p.output stem, c ∈ g1 := p.outputSub f stem g1 t1.keep inc1
   obtain ⟨g2,u1,inc2,c2⟩ := u.rebase g1 next
   obtain ⟨safe,v,outBound,c3,inc3⟩ := (t1.thenDo u1).keepArena (p.outputBound hf)
   let out := (p.emit hf).append (.batch v .nil)
-  refine ⟨finish,p,ps,shape,len,hBound,?_,safe,out,outBound,?_,?_⟩
+  refine ⟨finish,p,ps,shape,len,hBound,?_,safe,out,outBound,?_,?_,?_⟩
   · intro v e
     simpa [prior,e] using ev v
+  · exact frames.mono (fun cl hc =>
+      v.keep _ (p.outputSub f [] (p.output f) (fun _ h => h) (by simp) cl hc))
   · intro ij h
     obtain ⟨l,r⟩ := hBound ij h
     constructor
@@ -484,5 +548,23 @@ theorem emitRegroupWords (xs : List (Fin 4 -> Nat))
     simp only [Emission.cost,Nat.add_zero,c3,Trace.costThen,c1,c2]
     change t.cost ≤ 256 at n
     omega
+
+/-- Generate word regrouping as an ER emission. Its only seed premise is
+    the ordinary zero-unit wire; the original word inputs may alias. -/
+theorem emitRegroupWords (xs : List (Fin 4 -> Nat))
+    (inputs : ∀ a ∈ xs, ∀ i, a i < base) (hf : Bounded base f)
+    (zero : Fin base) (hz : [(zero.val,false)] ∈ f) :
+    ∃ finish, ∃ p : Circuit base finish, ∃ pairs : List (Nat × Nat),
+      finish = base + 66*xs.length ∧ pairs.length = xs.length ∧
+      (∀ ij ∈ pairs, ij.1 < finish ∧ ij.2 < finish) ∧
+      (∀ v : Valuation, v zero.val = false ->
+        pairs.map (fun ij => (p.evaluate v ij.1,p.evaluate v ij.2)) =
+          regroupBits (fun _ => false) (xs.map fun a i => v (a i))) ∧
+      ∃ g, ∃ out : Emission f g, Bounded finish g ∧
+        (∀ ij ∈ pairs, [(ij.1,false),(ij.2,true)] ∈ g ∧
+          [(ij.1,true),(ij.2,false)] ∈ g) ∧
+        out.cost ≤ 256 + 522204734*xs.length := by
+  obtain ⟨fini,p,pairs,sz,len,rng,ev,g,e,hg,_,eq,tc⟩ := emitRegroupWordsWithFrames xs inputs hf zero hz
+  exact ⟨fini,p,pairs,sz,len,rng,ev,g,e,hg,eq,tc⟩
 
 end HittingXor.ER
