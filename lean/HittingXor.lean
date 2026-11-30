@@ -56,3 +56,4 @@ import HittingXor.CountFamily
 import HittingXor.AdjacentCounts
 import HittingXor.AdaptiveCap
 import HittingXor.CompactEncoding
+import HittingXor.RootBoundary

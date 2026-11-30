@@ -4,7 +4,7 @@ import HittingXor.PrefixCountGates
 
 namespace HittingXor.ER
 
-private def unitsAsGateEvaluations (us : Clause) (available : ∀ u ∈ us, [u] ∈ f) :
+def unitsAsGateEvaluations (us : Clause) (available : ∀ u ∈ us, [u] ∈ f) :
     GateEvaluations f [] us :=
   match us with
   | [] => .empty
@@ -129,13 +129,13 @@ def rootHits (n : Nat) (flats : List Affine.System) (truth zero : Fin base) :
     let s := Affine.stagePlan n n rows
     (s.free,if Affine.holds s.rows [] then truth else zero)
 
-private theorem rootHitSize (n : Nat) (flats : List Affine.System) (truth zero : Fin base)
+theorem rootHitSize (n : Nat) (flats : List Affine.System) (truth zero : Fin base)
     (x : Nat × Fin base) (hx : x ∈ rootHits n flats truth zero) : x.1 ≤ n := by
   obtain ⟨rs,_,rfl⟩ := List.mem_map.mp hx
   have h := (Affine.projectionSize n ⟨0,rs.map (Affine.reverseRow n)⟩).2
   simpa [Affine.stagePlan] using h
 
-private theorem rootHitVolume (cert : Affine.Certificate n f) (truth zero : Fin base)
+theorem rootHitVolume (cert : Affine.Certificate n f) (truth zero : Fin base)
     (v : Valuation) (ht : v truth.val = true) (hz : v zero.val = false) :
     ((rootHits n cert.flats truth zero).map (fun (s,h) => 2^s * digit (v h.val))).sum =
       2^n := by
@@ -160,7 +160,7 @@ def capacityBits : Nat → Nat → List Bool
   | zero => rfl
   | succ w ih => cases j <;> simp [capacityBits,ih]
 
-private theorem falseWordValue (w : Nat) : Word.value (List.replicate w false) = 0 := by
+theorem falseWordValue (w : Nat) : Word.value (List.replicate w false) = 0 := by
   induction w with
   | zero => rfl
   | succ w ih => simp [List.replicate_succ,Word.value,digit,ih]
@@ -175,7 +175,7 @@ theorem capacityBitsValue (w j : Nat) (h : j < w) : Word.value (capacityBits w j
       have bw := ih j (by omega)
       simp [capacityBits,Word.value,digit,bw,Nat.pow_succ,Nat.mul_comm]
 
-private theorem valueInjOfLength (as bs : List Bool) (len : as.length = bs.length)
+theorem valueInjOfLength (as bs : List Bool) (len : as.length = bs.length)
     (eq : Word.value as = Word.value bs) : as = bs := by
   induction as generalizing bs with
   | nil => cases bs <;> simp_all

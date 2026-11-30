@@ -362,3 +362,9 @@ import HittingXor
 #print axioms HittingXor.ER.SourceCountTerms.restrictAlignment
 #print axioms HittingXor.ER.emitAdjacentCountAlignment
 #print axioms HittingXor.ER.emitAdjacentCertificateCounts
+#print axioms HittingXor.ER.RowMask.emptyUnit
+#print axioms HittingXor.ER.posAdder.replayColumnUnits
+#print axioms HittingXor.ER.RealizedRipple.replayUnits
+#print axioms HittingXor.ER.CountRippleFold.replayUnits
+#print axioms HittingXor.ER.SourceCountTerms.replayRootTerms
+#print axioms HittingXor.ER.replayCertificateRoot
