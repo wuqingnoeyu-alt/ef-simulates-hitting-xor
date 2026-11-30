@@ -168,7 +168,7 @@ theorem emitCertificateBoundary (cert : Affine.Certificate n original) (ws : Lis
       Bounded k g ∧ base ≤ k ∧
       k ≤ base+(src.map (sourceTermGates ws.length w)).sum+11*w+src.length*(121*w) ∧
       SourceCountTerms g ws truth.val zero.val src ts ∧ sums.Witness g zero.val ∧
-      (∀ i, CountRippleFold g zero.val (ts.map (fun t => (t.count.side i).raw))
+      (∀ i, CountRippleFold g base k zero.val (ts.map (fun t => (t.count.side i).raw))
         (List.replicate w zero.val) (sums.side i).raw) ∧
       e.cost ≤ (src.map (sourceTermCost ws.length w)).sum+90*w+7+
         src.length*(256+522234460*w) := by
@@ -197,7 +197,7 @@ theorem emitCertificateBoundary (cert : Affine.Certificate n original) (ws : Lis
   · change k ≤ base+(src.map (sourceTermGates ws.length w)).sum+11*w+src.length*(121*w)
     omega
   · intro i
-    simpa [updated,count,List.map_map,Function.comp_def,SourceCountTerm.up] using each i
+    simpa [updated,count,List.map_map,Function.comp_def,SourceCountTerm.up] using (each i).widen mb (Nat.le_refl _)
   · rw [Emission.costAppend]
     change terms.cost + fold.cost ≤ (src.map (sourceTermCost ws.length w)).sum+90*w+7+
       src.length*(256+522234460*w)

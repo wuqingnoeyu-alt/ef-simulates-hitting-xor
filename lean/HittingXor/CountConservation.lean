@@ -1,5 +1,6 @@
 import HittingXor.RegroupMatch
 import HittingXor.CountUnits
+import HittingXor.GuardedRipple
 namespace HittingXor.ER
 
 theorem widthWordIdsUp (a : WidthWord base w) (h : base ≤ next) :
@@ -11,15 +12,16 @@ theorem widthWordIdsUp (a : WidthWord base w) (h : base ≤ next) :
 theorem emitWidthAdder (a b : WidthWord base w) (zero : Fin base) (hf : Bounded base f) :
     ∃ k, ∃ out : WidthWord k w, ∃ carry : Fin k, ∃ g, ∃ e : Emission f g,
       k = base+11*w ∧ Bounded k g ∧
-      RealizedRipple g zero.val ((a.ids.map Fin.val).zip (b.ids.map Fin.val))
+      RangedRipple g base k zero.val ((a.ids.map Fin.val).zip (b.ids.map Fin.val))
         (out.ids.map Fin.val) carry.val ∧ e.cost = 11*w := by
   let p := buildWord (pairWords a b) zero
   have k : p.finish = base+11*w := p.size.trans (by rw [pairWordsSize])
   have seq := p.circuit.emitCost hf
   refine ⟨p.finish,⟨p.sum,p.count.trans (pairWordsSize _ _)⟩,p.carry,
     p.circuit.output f,p.circuit.emit hf,k,p.circuit.outputBound hf,
-    realizedWidthAdder a b zero f,?_⟩
-  omega
+    ?_,?_⟩
+  · simpa only [pairWords,List.zip_map,Prod.map] using buildWordRangedRipple (pairWords a b) zero f
+  · omega
 
 
 /-- A parent word and its two component words, with a real ripple computing
@@ -138,11 +140,60 @@ private theorem threeSlots (i : Fin 3) : i = 0 ∨ i = 1 ∨ i = 2 := by
 
 /-- Exposes the actual source terms and chronological carry-chain adders,
     rather than only stating an equality of the three final words. -/
-inductive CountRippleFold (f : Cnf) (seed : Nat) :
+inductive CountRippleFold (f : Cnf) (lo hi seed : Nat) :
     List (List Nat) → List Nat → List Nat → Prop
-  | nil : CountRippleFold f seed [] initial initial
-  | cons : RealizedRipple f seed (a.zip term) b carry →
-      CountRippleFold f seed rest b last → CountRippleFold f seed (term::rest) a last
+  | nil : CountRippleFold f lo hi seed [] initial initial
+  | cons : RangedRipple f lo hi seed (a.zip term) b carry →
+      CountRippleFold f lo hi seed rest b last → CountRippleFold f lo hi seed (term::rest) a last
+
+theorem CountRippleFold.widen (r : CountRippleFold f lo hi seed terms initial final)
+    (low : lo' ≤ lo) (high : hi ≤ hi') : CountRippleFold f lo' hi' seed terms initial final := by
+  induction r with
+  | nil => exact .nil
+  | cons p _ ih => exact .cons (p.widen low high) ih
+
+theorem CountRippleFold.mono (r : CountRippleFold f lo hi seed terms initial final)
+    (keep : ∀ c ∈ f, c ∈ g) : CountRippleFold g lo hi seed terms initial final := by
+  induction r with
+  | nil => exact .nil
+  | cons p _ ih => exact .cons (p.mono keep) ih
+
+set_option maxHeartbeats 600000 in
+/-- Compare the actual count accumulators after selecting a branch. Every
+    transition refers to the outputs already used by the next addition. -/
+theorem CountRippleFold.guardedCongruence
+    (a : CountRippleFold f loA hiA seedA xs iniA outA)
+    (b : CountRippleFold f loB hiB seedB ys iniB outB)
+    (conds : Clause) (v : Valuation) (fixed : ∀ d ∈ conds, v d.1 = !d.2)
+    (safeA : ∀ d ∈ conds, d.1 < loA ∨ hiA ≤ d.1)
+    (safeB : ∀ d ∈ conds, d.1 < loB ∨ hiB ≤ d.1)
+    (pin : GuardedWireEq f conds seedA seedB)
+    (ini : AlignedWires (GuardedWireEq f conds) iniA iniB)
+    (terms : AlignedWires (AlignedWires (GuardedWireEq f conds)) xs ys) :
+    ∃ g, ∃ t : Trace f g,
+      AlignedWires (GuardedWireEq g conds) outA outB ∧
+      t.cost ≤ ((2*((3*(conds.length+3)+3)*16)+1)*11)*(xs.map List.length).sum := by
+  cases terms with
+  | nil =>
+    cases a; cases b
+    exact ⟨f,.nil,ini,by simp [Trace.cost]⟩
+  | @cons x y tailX tailY same rest =>
+    cases a with
+    | cons addA tailA =>
+      cases b with
+      | cons addB tailB =>
+        obtain ⟨mid,t,aligned,_,tc⟩ := SafeRipple.congruence
+          (addA conds safeA) (addB conds safeB) v fixed pin (ini.zip same)
+        obtain ⟨g,u,last,uc⟩ := CountRippleFold.guardedCongruence
+          (tailA.mono t.keep) (tailB.mono t.keep) conds v fixed safeA safeB
+          (pin.keep t) aligned (rest.mono fun _ _ h => h.mono fun _ _ p => p.keep t)
+        refine ⟨g,t.thenDo u,last,?_⟩
+        rw [Trace.costThen]
+        simp only [List.map_cons,List.sum_cons,Nat.mul_add]
+        have len : (iniA.zip x).length ≤ x.length := by rw [List.length_zip]; exact Nat.min_le_right ..
+        exact Nat.add_le_add (Nat.le_trans tc (Nat.mul_le_mul_left _ len)) uc
+termination_by xs.length
+decreasing_by simp_wf <;> simp_all
 
 /-- Emit the five real adders in one accumulator update. The old pair ripple
     is reused, and the new pair ripple is returned for the next update. -/
@@ -150,7 +201,7 @@ theorem emitSplitCountStep (old term : SplitCount base w) (zero : Fin base) (hf 
     (hz : [(zero.val,false)] ∈ f) (a : old.Witness f zero.val) (b : term.Witness f zero.val) :
     ∃ k, ∃ next : SplitCount k w, ∃ g, ∃ e : Emission f g,
       k = base+121*w ∧ Bounded k g ∧ next.Witness g zero.val ∧
-      (∀ i, ∃ carry, RealizedRipple g zero.val ((old.side i).raw.zip (term.side i).raw)
+      (∀ i, ∃ carry, RangedRipple g base k zero.val ((old.side i).raw.zip (term.side i).raw)
         (next.side i).raw carry) ∧ e.cost ≤ 256+522234460*w := by
   obtain ⟨p,par,pc,gp,ep,sp,bp,hp,vp⟩ := emitWidthAdder old.parent term.parent zero hf
   have upP : base ≤ p := by omega
@@ -175,35 +226,35 @@ theorem emitSplitCountStep (old term : SplitCount base w) (zero : Fin base) (hf 
   let next : SplitCount t w := ⟨par.up hPar,left.up hLeft,right.up hRight,pair,tc⟩
   let head := ep.append (el.append (er.append (es.append et)))
   let keep : ∀ d ∈ f, d ∈ gt := head.keep
-  have rp : RealizedRipple gt zero.val ((old.up upT).parent.raw.zip (term.up upT).parent.raw)
+  have rp : RangedRipple gt base p zero.val ((old.up upT).parent.raw.zip (term.up upT).parent.raw)
       next.parent.raw (wordUp hPar pc).val := by
     simpa only [SplitCount.up,next,WidthWord.raw,wordUp,widthWordIdsUp] using
       hp.mono (el.append (er.append (es.append et))).keep
-  have rl : RealizedRipple gt zero.val ((old.up upT).left.raw.zip (term.up upT).left.raw)
+  have rl : RangedRipple gt p l zero.val ((old.up upT).left.raw.zip (term.up upT).left.raw)
       next.left.raw (wordUp hLeft lc).val := by
     simpa only [SplitCount.up,next,WidthWord.raw,wordUp,widthWordIdsUp] using
       hl.mono (er.append (es.append et)).keep
-  have rr : RealizedRipple gt zero.val ((old.up upT).right.raw.zip (term.up upT).right.raw)
+  have rr : RangedRipple gt l r zero.val ((old.up upT).right.raw.zip (term.up upT).right.raw)
       next.right.raw (wordUp hRight rc).val := by
     simpa only [SplitCount.up,next,WidthWord.raw,wordUp,widthWordIdsUp] using hr.mono (es.append et).keep
-  have rs : RealizedRipple gt zero.val ((old.up upT).pair.raw.zip (term.up upT).pair.raw)
+  have rs : RangedRipple gt r s zero.val ((old.up upT).pair.raw.zip (term.up upT).pair.raw)
       (middle.up hMid).raw (wordUp hMid mc).val := by
     simpa only [SplitCount.up,WidthWord.raw,wordUp,widthWordIdsUp] using hs.mono et.keep
-  have rt : RealizedRipple gt zero.val (next.left.raw.zip next.right.raw)
+  have rt : RangedRipple gt s t zero.val (next.left.raw.zip next.right.raw)
       next.pair.raw next.carry.val := by
     simpa only [next,WidthWord.raw,wordUp,widthWordIdsUp] using ht
   obtain ⟨k,g,e,up,sz,bg,proved,c⟩ :=
     advanceSplitProof (old.up upT) (term.up upT) next (middle.up hMid)
       (wordUp hMid mc) (wordUp hPar pc) (wordUp hLeft lc) (wordUp hRight rc)
       (wordUp upT zero) bt (keep _ hz) (old.retain upT head a) (term.retain upT head b)
-      rp rl rr rs rt
+      rp.realized rl.realized rr.realized rs.realized rt.realized
   refine ⟨k,next.up up,g,head.append e,by omega,bg,proved,?_,?_⟩
   · intro i
     rw [next.sideUp i up]
     rcases threeSlots i with rfl|rfl|rfl
-    · exact ⟨_,by simpa [SplitCount.side,SplitCount.up] using (rp.mono e.keep)⟩
-    · exact ⟨_,by simpa [SplitCount.side,SplitCount.up] using (rl.mono e.keep)⟩
-    · exact ⟨_,by simpa [SplitCount.side,SplitCount.up] using (rr.mono e.keep)⟩
+    · exact ⟨_,by simpa [SplitCount.side,SplitCount.up] using ((rp.mono e.keep).widen (Nat.le_refl _) (by omega))⟩
+    · exact ⟨_,by simpa [SplitCount.side,SplitCount.up] using ((rl.mono e.keep).widen upP (by omega))⟩
+    · exact ⟨_,by simpa [SplitCount.side,SplitCount.up] using ((rr.mono e.keep).widen upL (by omega))⟩
   · simp only [head,Emission.costAppend]
     omega
 
@@ -215,7 +266,7 @@ theorem emitSplitCountFold (terms : List (SplitCount base w)) (initial : SplitCo
     (first : initial.Witness f zero.val) (known : ∀ a ∈ terms, a.Witness f zero.val) :
     ∃ k, ∃ out : SplitCount k w, ∃ g, ∃ e : Emission f g,
       k = base+terms.length*(121*w) ∧ Bounded k g ∧ out.Witness g zero.val ∧
-      (∀ i, CountRippleFold g zero.val (terms.map (fun a => (a.side i).raw))
+      (∀ i, CountRippleFold g base k zero.val (terms.map (fun a => (a.side i).raw))
         (initial.side i).raw (out.side i).raw) ∧
       e.cost ≤ terms.length*(256+522234460*w) := by
   cases terms with
@@ -239,7 +290,7 @@ theorem emitSplitCountFold (terms : List (SplitCount base w)) (initial : SplitCo
       obtain ⟨_,p⟩ := real i
       have eq : rest'.map (fun a => (a.side i).raw) = rest.map (fun a => (a.side i).raw) := by
         simp [rest',List.map_map,Function.comp_def]
-      exact .cons (p.mono t.keep) (eq ▸ trail i)
+      exact .cons ((p.mono t.keep).widen (Nat.le_refl _) (by omega)) (eq ▸ (trail i).widen up (Nat.le_refl _))
     · simp only [Emission.costAppend,List.length_cons,Nat.add_mul,Nat.one_mul]
       omega
 termination_by terms.length
@@ -357,7 +408,7 @@ theorem emitCountConservation (terms : List (SplitCount base w))
     (known : ∀ a ∈ terms, a.Witness f zero.val) :
     ∃ k, ∃ out : SplitCount k w, ∃ g, ∃ e : Emission f g,
       k = base+11*w+terms.length*(121*w) ∧ Bounded k g ∧ out.Witness g zero.val ∧
-      (∀ i, CountRippleFold g zero.val (terms.map (fun a => (a.side i).raw))
+      (∀ i, CountRippleFold g base k zero.val (terms.map (fun a => (a.side i).raw))
         (List.replicate w zero.val) (out.side i).raw) ∧
       e.cost ≤ 90*w+7+terms.length*(256+522234460*w) := by
   obtain ⟨m,init,p,first,ms,bp,start,bits,fc⟩ := emitEmptySplit w zero hf hz
@@ -374,7 +425,7 @@ theorem emitCountConservation (terms : List (SplitCount base w))
   · intro i
     have old := chain i
     rw [bits i] at old
-    simpa [fresh,List.map_map,Function.comp_def] using old
+    simpa [fresh,List.map_map,Function.comp_def] using old.widen up (Nat.le_refl _)
   · rw [Emission.costAppend]
     omega
 

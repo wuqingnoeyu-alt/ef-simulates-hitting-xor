@@ -327,3 +327,13 @@ import HittingXor
 #print axioms HittingXor.ER.stagePlanParent
 #print axioms HittingXor.ER.emitCertificateBoundary
 #print axioms HittingXor.ER.emitAdaptiveCapEdge
+#print axioms HittingXor.ER.SafeRipple.mono
+#print axioms HittingXor.ER.SafeRipple.congruence
+#print axioms HittingXor.ER.SafeRipple.realized
+#print axioms HittingXor.ER.RangedRipple.mono
+#print axioms HittingXor.ER.RangedRipple.widen
+#print axioms HittingXor.ER.RangedRipple.realized
+#print axioms HittingXor.ER.buildWordRangedRipple
+#print axioms HittingXor.ER.CountRippleFold.widen
+#print axioms HittingXor.ER.CountRippleFold.mono
+#print axioms HittingXor.ER.CountRippleFold.guardedCongruence
