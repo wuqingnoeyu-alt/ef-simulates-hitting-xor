@@ -76,3 +76,8 @@ import HittingXor
 #print axioms HittingXor.ER.emitJoinedParity
 #print axioms HittingXor.ER.joinedGuardedZeros
 #print axioms HittingXor.ER.joinedParitySeed
+
+#print axioms HittingXor.ER.LinkedRows.mono
+#print axioms HittingXor.ER.propagateLinkedRows
+#print axioms HittingXor.ER.closeLinkedConflict
+#print axioms HittingXor.ER.closeLinkedEntailment
