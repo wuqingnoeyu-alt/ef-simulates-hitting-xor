@@ -5,20 +5,36 @@ namespace HittingXor.ER
 private def liftWire' (le : n ≤ m) (i : Fin n) : Fin m :=
   ⟨i.val,Nat.lt_of_lt_of_le i.isLt le⟩
 
+/-- The existing gate definitions for the conjunction, in allocation order.
+    There is no semantic proof premise hidden in the chain. -/
+inductive RowAndDefined (f : Cnf) (root : Nat) : List Nat → Nat → Prop
+  | nil : RowAndDefined f root [] root
+  | cons {x tail out : Nat} {xs : List Nat} :
+      RowAndDefined f root xs tail →
+      [(out,true),(tail,false),(x,true)] ∈ f →
+      RowAndDefined f root (x::xs) out
+
+theorem RowAndDefined.mono (h : RowAndDefined f root xs out)
+    (inc : ∀ c ∈ f, c ∈ g) : RowAndDefined g root xs out := by
+  induction h with
+  | nil => exact .nil
+  | cons _ h ih => exact .cons ih (inc _ h)
+
 /-- Build the conjunction of the original selected row constraints and
     derive each projection from its fresh AND definitions. -/
-theorem emitRowAnd (terms : List (Fin n)) (root : Fin n) :
+theorem emitRowAndDefined (terms : List (Fin n)) (root : Fin n) :
     ∃ m, ∃ p : Circuit n m, ∃ hit : Fin m,
       m = n+terms.length ∧
       (∀ v, p.evaluate v hit.val = (v root.val && terms.all (fun l => !v l.val))) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
+        RowAndDefined g root.val (terms.map Fin.val) hit.val ∧
         (∀ l ∈ terms, [(hit.val,false),(l.val,false)] ∈ g) ∧
         t.cost ≤ terms.length*(terms.length+1) := by
   induction terms with
   | nil => exact ⟨n,.stop,root,by simp,by simp [Circuit.evaluate],_,
-      .nil,by simp,by simp [Trace.cost]⟩
+      .nil,.nil,by simp,by simp [Trace.cost]⟩
   | cons x xs ih =>
-    obtain ⟨mid,p,tail,sz,ev,g,t,inv,tc⟩ := ih
+    obtain ⟨mid,p,tail,sz,ev,g,t,oldDef,inv,tc⟩ := ih
     have hx : x.val < mid := by have := x.isLt; omega
     let a : Lit := (tail.val,true)
     let b : Lit := (x.val,false)
@@ -50,7 +66,7 @@ theorem emitRowAnd (terms : List (Fin n)) (root : Fin n) :
           .res (s := true) (List.mem_cons_self ..) prev .nil
         exact ⟨_,reorder.thenDo res,by simp,by simp [Trace.costThen,reorder,res,Trace.cost]⟩
     obtain ⟨out,v,all,vc⟩ := deriveBatch stem clauses 2 localProof
-    refine ⟨mid+1,p.thenDo q,hit,by simp; omega,?_,out,go.symm ▸ u.thenDo v,
+    refine ⟨mid+1,p.thenDo q,hit,by simp; omega,?_,out,go.symm ▸ u.thenDo v,?_,
       (fun l hl => all _ (List.mem_map.mpr ⟨l,hl,rfl⟩)),?_⟩
     · intro rho
       rw [p.evaluateThen]
@@ -61,6 +77,12 @@ theorem emitRowAnd (terms : List (Fin n)) (root : Fin n) :
       generalize rho x.val = e
       generalize xs.all (fun l => !rho l.val) = z
       cases k <;> cases e <;> cases z <;> rfl
+    · change RowAndDefined out root.val (x.val :: xs.map Fin.val) mid
+      apply RowAndDefined.cons (oldDef.mono (fun c hc => v.keep _ (inc _ hc)))
+      apply v.keep
+      apply u.keep
+      change [(mid,true),(tail.val,false),(x.val,true)] ∈ ext mid a b ++ p.output f
+      simp [ext,a,b,flip]
     · have same : (go.symm ▸ u.thenDo v : Trace ((p.thenDo q).output f) out).cost =
           (u.thenDo v).cost := by
         generalize u.thenDo v = tr
@@ -75,6 +97,62 @@ theorem emitRowAnd (terms : List (Fin n)) (root : Fin n) :
         omega
       rw [List.length_cons,expand]
       omega
+
+/-- Build the conjunction of the original selected row constraints and
+    derive each projection from its fresh AND definitions. -/
+theorem emitRowAnd (terms : List (Fin n)) (root : Fin n) :
+    ∃ m, ∃ p : Circuit n m, ∃ hit : Fin m,
+      m = n+terms.length ∧
+      (∀ v, p.evaluate v hit.val = (v root.val && terms.all (fun l => !v l.val))) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        (∀ l ∈ terms, [(hit.val,false),(l.val,false)] ∈ g) ∧
+        t.cost ≤ terms.length*(terms.length+1) := by
+  obtain ⟨m,p,hit,sz,ev,g,t,_,inv,tc⟩ := emitRowAndDefined (f := f) terms root
+  exact ⟨m,p,hit,sz,ev,g,t,inv,tc⟩
+
+private theorem guardedAndPositive (guards : Clause) (left row out : Nat)
+    (a : (left,true) :: guards ∈ f) (b : (row,false) :: guards ∈ f)
+    (defn : [(out,true),(left,false),(row,true)] ∈ f) :
+    ∃ g, ∃ t : Trace f g, (out,true) :: guards ∈ g ∧ t.cost ≤ 6*guards.length+12 := by
+  let target : Clause := (out,true) :: guards
+  let ra : Reason f target [] [(left,true)] :=
+    ⟨guards,a,fun l h => Or.inl (List.mem_cons_of_mem _ h)⟩
+  let rb : Reason f target [(left,true)] [(row,false)] :=
+    ⟨guards,b,fun l h => Or.inl (List.mem_cons_of_mem _ h)⟩
+  let trail : Trail f target [(row,false),(left,true)] := .push (.push .empty ra) rb
+  let denied : Reason f target [(row,false),(left,true)] [] :=
+    ⟨[(out,true),(left,false),(row,true)],defn,by
+      intro lit h
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+      rcases h with rfl | rfl | rfl
+      · exact Or.inl (List.mem_cons_self ..)
+      · exact Or.inr (by simp [flip])
+      · exact Or.inr (by simp [flip])⟩
+  obtain ⟨g,t,hm,hc⟩ := rupResolution trail denied
+  have sz : trail.work = 6*guards.length+2 := by
+    dsimp [trail,Trail.work,ra,rb]
+    omega
+  rw [sz] at hc
+  exact ⟨g,t,hm,by simpa [denied] using hc⟩
+
+/-- The reverse implication of the same conjunction wire. Each clause
+    uses only two propagated literals, regardless of the row count. -/
+theorem RowAndDefined.derive (h : RowAndDefined f root xs out) (guards : Clause)
+    (one : [(root,true)] ∈ f) (zeros : ∀ w ∈ xs, (w,false) :: guards ∈ f) :
+    ∃ g, ∃ t : Trace f g, (out,true) :: guards ∈ g ∧
+      t.cost ≤ 1+xs.length*(6*guards.length+12) := by
+  induction h with
+  | nil =>
+    let a := (root,true)::guards
+    exact ⟨a::f,.weak (b := a) one (by intro l hl; simpa [a] using Or.inl (List.mem_singleton.mp hl)) .nil,
+      List.mem_cons_self ..,by simp [Trace.cost]⟩
+  | @cons x tail out xs c defn ih =>
+    obtain ⟨g,t,positive,tc⟩ := ih (fun w hw => zeros w (List.mem_cons_of_mem _ hw))
+    obtain ⟨k,u,hm,uc⟩ := guardedAndPositive guards tail x out positive
+      (t.keep _ (zeros x (List.mem_cons_self ..))) (t.keep _ defn)
+    refine ⟨k,t.thenDo u,hm,?_⟩
+    rw [Trace.costThen,List.length_cons,Nat.add_mul,Nat.one_mul]
+    omega
 
 /-- Carry a guard from prefix zero all the way to prefix r while referring
     to the same canonical wires used by the parity scan. -/

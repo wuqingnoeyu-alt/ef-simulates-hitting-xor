@@ -40,3 +40,7 @@ import HittingXor.SaturationGates
 import HittingXor.TwinGates
 import HittingXor.PrefixSplitGates
 import HittingXor.CompactRefutation
+import HittingXor.PrefixWords
+import HittingXor.PrefixStages
+import HittingXor.PrefixCountGates
+import HittingXor.ProjectionLinks
