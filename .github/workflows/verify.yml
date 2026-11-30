@@ -1,0 +1,39 @@
+name: Proof checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent:
+    name: DRAT and CakeML LRAT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned independent checkers
+        shell: bash
+        run: |
+          for spec in 'marijnheule/drat-trim 2e3b2dc0ecf938addbd779d42877b6ed69d9a985' 'tanyongkiam/cake_lpr 033aad53d1733bd4b8ca41cf6f1b5fb5d84f8de2'; do
+            read -r repo rev <<< "$spec"
+            dst="$RUNNER_TEMP/${repo#*/}"
+            git init -q "$dst"
+            git -C "$dst" fetch -q --depth 1 "https://github.com/$repo.git" "$rev"
+            git -C "$dst" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dst" rev-parse HEAD)" = "$rev"
+          done
+          make -C "$RUNNER_TEMP/drat-trim" drat-trim
+          (cd "$RUNNER_TEMP/cake_lpr" && sha256sum -c cake_lpr.sha256 && make)
+      - name: Replay positives and mutations
+        shell: bash
+        run: |
+          export DRAT_TRIM="$RUNNER_TEMP/drat-trim/drat-trim"
+          export CAKE_LPR="$RUNNER_TEMP/cake_lpr/cake_lpr"
+          export BENCHMARK_JSON="$RUNNER_TEMP/benchmark.json"
+          bash compiler/verify_drat.sh
+          cat "$BENCHMARK_JSON" >> "$GITHUB_STEP_SUMMARY"

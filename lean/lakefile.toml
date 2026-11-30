@@ -1,0 +1,6 @@
+name = "hitting_xor"
+version = "0.2.0"
+defaultTargets = ["HittingXor"]
+
+[[lean_lib]]
+name = "HittingXor"
