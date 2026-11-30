@@ -1,0 +1,33 @@
+name: Lean support lemmas
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64
+        with:
+          lake-package-directory: lean
+          use-github-cache: 'false'
+      - name: Audit declared theorem dependencies
+        working-directory: lean
+        shell: bash
+        run: |
+          lake env lean NoSorryCheck.lean | tee axioms.txt
+          test "$(grep -c 'axioms\|any axioms' axioms.txt)" -eq 5
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          out = Path("axioms.txt").read_text()
+          groups = re.findall(r"\[([^\]]*)\]", out)
+          allowed = {"propext", "Classical.choice", "Quot.sound"}
+          for group in groups:
+              assert set(group.replace(",", " ").split()) <= allowed, group
+          assert "sorryAx" not in out, out
+          PY

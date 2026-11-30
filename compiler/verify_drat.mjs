@@ -19,6 +19,21 @@ const run=(bin,vals)=>{
   return {status:r.status,log:r.stdout+'\n'+r.stderr,ms:Math.round(performance.now()-t)};
 };
 const accepted=r=>r.status===0&&/^s VERIFIED(?: UNSAT)?\s*$/m.test(r.log);
+const trivial=r=>r.status===1&&/^c trivial UNSAT\s*$/m.test(r.log)&&/^s VERIFIED\s*$/m.test(r.log);
+const dratOK=r=>accepted(r)||trivial(r);
+function elaborate(cp,dp,lp) {
+  const r=run(dratCheck,[cp,dp,'-L',lp]);
+  assert.ok(dratOK(r),'DRAT-to-LRAT: '+r.log);
+  if(fs.statSync(lp).size===0&&trivial(r)){
+    // DRAT-trim returns early on an input empty clause without writing a trace.
+    const source=fs.readFileSync(cp,'utf8').trimEnd().split('\n').slice(1);
+    const i=source.indexOf('0')+1;
+    assert.ok(i,'no explicit empty input clause for trivial LRAT');
+    fs.writeFileSync(lp,(source.length+1)+' 0 '+i+' 0\n');
+  }
+  assert.ok(fs.statSync(lp).size>0,'missing LRAT proof');
+  return r;
+}
 try{
   const summary=[];
   for(const example of examples()) {
@@ -34,10 +49,9 @@ try{
       const cp=put(name+'.cnf',a.cnf), dp=put(name+'.drat',a.drat), lp=path.join(dir,name+'.lrat');
       // Forward mode validates every addition, not just the backwards core.
       const forward=run(dratCheck,[cp,dp,'-f']);
-      assert.ok(accepted(forward),name+' forward DRAT: '+forward.log);
-      const elaborated=run(dratCheck,[cp,dp,'-L',lp]);
-      assert.ok(accepted(elaborated),name+' DRAT-to-LRAT: '+elaborated.log);
-      const second=run(cake,[cp,lp,'--CML_HEAP_SIZE=512','--CML_STACK_SIZE=128']);
+      assert.ok(dratOK(forward),name+' forward DRAT: '+forward.log);
+      const elaborated=elaborate(cp,dp,lp);
+      const second=run(cake,['--CML_HEAP_SIZE=512','--CML_STACK_SIZE=128',cp,lp]);
       assert.ok(accepted(second),name+' CakeML LRAT: '+second.log);
       Object.assign(line,{dratMs:forward.ms,lratMs:elaborated.ms,cakeMs:second.ms});
     }
@@ -58,9 +72,9 @@ try{
     const src=put('original.cnf',a.cnf), dp=put('original.drat',a.drat);
     const weak=put('satisfiable.cnf','p cnf 1 1\n1 0\n');
     const lp=path.join(dir,'original.lrat');
-    assert.ok(accepted(run(dratCheck,[src,dp,'-L',lp])));
-    assert.ok(!accepted(run(dratCheck,[weak,dp,'-f'])),'DRAT checker accepted proof against SAT input');
-    assert.ok(!accepted(run(cake,[weak,lp,'--CML_HEAP_SIZE=512','--CML_STACK_SIZE=128'])),'CakeML accepted LRAT against SAT input');
+    elaborate(src,dp,lp);
+    assert.ok(!dratOK(run(dratCheck,[weak,dp,'-f'])),'DRAT checker accepted proof against SAT input');
+    assert.ok(!accepted(run(cake,['--CML_HEAP_SIZE=512','--CML_STACK_SIZE=128',weak,lp])),'CakeML accepted LRAT against SAT input');
   }
   if(process.env.BENCHMARK_JSON)fs.writeFileSync(process.env.BENCHMARK_JSON,JSON.stringify(summary,null,2)+'\n');
   console.log(summary.length+' positive, 6 input rejection checks'+(localOnly?' (local only)':', both independent checkers reject SAT mutation'));
