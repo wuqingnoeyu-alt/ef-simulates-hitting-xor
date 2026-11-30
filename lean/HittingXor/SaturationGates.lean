@@ -102,7 +102,7 @@ theorem clearTopCarryRegression :
     intro x hx
     rw [List.mem_singleton.mp hx]
     decide
-  obtain ⟨_,_,last,_,_,g,p,_,_,_,_,link,cost⟩ := emitBoundedWords xs (by simp [xs])
+  obtain ⟨_,_,last,_,_,g,p,_,_,_,_,_,link,cost⟩ := emitBoundedWords xs (by simp [xs])
     input hf (0 : Fin 4) (1 : Fin 4) ht hz
   have bit := link 1 (by decide)
   obtain ⟨g',u,clear,price⟩ := emitCapNoWrap 1 (last 1).val (p.keep _ hz) bit

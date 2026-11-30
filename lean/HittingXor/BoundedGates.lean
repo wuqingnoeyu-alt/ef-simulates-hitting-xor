@@ -2,6 +2,7 @@ import HittingXor.StateClauses
 import HittingXor.CircuitWiring
 import HittingXor.Words
 import HittingXor.TraceArena
+import HittingXor.TwinGates
 
 namespace HittingXor.ER
 
@@ -348,6 +349,29 @@ private theorem lastCapBit_cons (x : Nat × Nat × Nat) (xs : List (Nat × Nat �
   simp only [lastCapBit,List.map_cons,List.getLast?_cons]
   cases (xs.map fun y => y.2.2).getLast? <;> rfl
 
+/-- Physical columns of a bounded-addition ripple. Each output in its
+    fresh interval is realized by existing circuit clauses. The state links
+    include the real comparator flags, not just their evaluated meanings. -/
+inductive BoundedRipple (f : Cnf) (lo hi : Nat) :
+    (Fin 8 → Nat) → List (Nat × Nat × Nat) → (Fin 8 → Nat) → Prop
+  | nil : BoundedRipple f lo hi state [] state
+  | cons (ids : Nat → Nat) :
+      boundedColumn.Realized f ids →
+      (∀ j, 11 ≤ j → j < 64 → lo ≤ ids j ∧ ids j < hi) →
+      BoundedRipple f lo hi (fun i => ids (boundedOutput i).val) rest out →
+      BoundedRipple f lo hi (fun i => ids i.val) ((ids 8,ids 9,ids 10)::rest) out
+
+theorem BoundedRipple.retain (p : BoundedRipple f lo hi start xs out)
+    (keep : ∀ c ∈ f, c ∈ g) (lower : l ≤ lo) (upper : hi ≤ h) :
+    BoundedRipple g l h start xs out := by
+  induction p with
+  | nil => exact .nil
+  | cons ids gate range _ ih =>
+    exact .cons ids (gate.mono keep) (fun j a b =>
+      let hr := range j a b
+      ⟨Nat.le_trans lower hr.1,Nat.lt_of_lt_of_le hr.2 upper⟩) ih
+
+set_option maxHeartbeats 1200000 in
 /-- Wire-level finite-state run over arbitrary length, starting from the
     caller's seed clauses. The original word bits may alias each other. -/
 theorem boundedRun (xs : List (Nat × Nat × Nat))
@@ -361,13 +385,14 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
       (∀ v : Valuation, (fun j => p.evaluate v (last j).val) =
         xs.foldl (fun s bits => boundedStep s (v bits.1) (v bits.2.1) (v bits.2.2))
           (fun j => v (prior j).val)) ∧
+      BoundedRipple (p.output []) base finish (fun i => (prior i).val) xs (fun i => (last i).val) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
         (∀ row, boundedState row = false -> forbidState (fun j => (last j).val) row ∈ g) ∧
         (∀ h, lastCapBit xs before = some h -> [(h,true),((last 1).val,false)] ∈ g) ∧
         t.cost ≤ 213385980*xs.length := by
   induction xs generalizing base f before with
   | nil =>
-    exact ⟨base,.stop,prior,by simp,(by simp),(by intro v; rfl),f,.nil,initial,by simpa [lastCapBit] using prevCarry,by simp [Trace.cost]⟩
+    exact ⟨base,.stop,prior,by simp,(by simp),(by intro v; rfl),.nil,f,.nil,initial,by simpa [lastCapBit] using prevCarry,by simp [Trace.cost]⟩
   | cons x rest ih =>
     have ⟨h1,h2,h3⟩ := inputs x (List.mem_cons_self ..)
     let w : Wiring 11 base := fun j =>
@@ -394,7 +419,7 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
         y.1 < q.finish ∧ y.2.1 < q.finish ∧ y.2.2 < q.finish := by
       obtain ⟨z1,z2,z3⟩ := restOld y hm
       exact ⟨by omega,by omega,by omega⟩
-    obtain ⟨finish,p,last,sz,distinct,ev,tail,u,remaining,exitLink,szU⟩ :=
+    obtain ⟨finish,p,last,sz,distinct,ev,frames,tail,u,remaining,exitLink,szU⟩ :=
       ih restNew next (some x.2.2)
         (fun h hh => by cases hh; exact link)
         (fun row bad => add.keep _ (exclusions row bad))
@@ -405,7 +430,7 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
     have future : ∀ c, c ∈ p.output withCarry -> c ∈ g1 :=
       p.outputSub (q.circuit.output f) withCarry g1 t1.keep inc1
     obtain ⟨g2,t2,inc2,sz2⟩ := u.rebase g1 future
-    refine ⟨finish,seq,last,?_,?_,?_,g2,same.symm ▸ t1.thenDo t2,?_,?_,?_⟩
+    refine ⟨finish,seq,last,?_,?_,?_,?_,g2,same.symm ▸ t1.thenDo t2,?_,?_,?_⟩
     · simp only [List.length_cons,Nat.mul_add,Nat.mul_one]
       omega
     · intro _ i j eq
@@ -439,6 +464,39 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
           rw [a,b,c]
           exact jy (fun z hz => sub z (List.mem_cons_of_mem _ hz)) _
       exact congr rest (fun _ h => h) s
+    · change BoundedRipple (seq.output []) base finish _ _ _
+      rw [show seq.output [] = p.output (q.circuit.output []) from q.circuit.outputThen p []]
+      have goes : q.finish ≤ finish := by omega
+      have sub : ∀ c ∈ p.output [], c ∈ p.output (q.circuit.output []) :=
+        p.outputSub (q.circuit.output []) [] (p.output (q.circuit.output [])) (fun _ h => h) (by simp)
+      have left : ∀ j : Fin 8, q.ids j.val = (prior j).val := by
+        intro j
+        let j64 : Fin 64 := ⟨j.val,Nat.lt_trans j.isLt (by decide)⟩
+        have below : j64.val < 11 := Nat.lt_trans j.isLt (by decide)
+        unfold Instance.ids
+        rw [dif_pos (show j.val < 64 from j64.isLt)]
+        exact (boundedColumn.instantiateOldOutput w j64 below).trans (congrFun old j)
+      have i8 : q.ids 8 = x.1 := boundedColumn.instantiateOldOutput w 8 (by decide)
+      have i9 : q.ids 9 = x.2.1 := boundedColumn.instantiateOldOutput w 9 (by decide)
+      have i10 : q.ids 10 = x.2.2 := boundedColumn.instantiateOldOutput w 10 (by decide)
+      have rg (j : Nat) (l : 11 ≤ j) (u : j < 64) : base ≤ q.ids j ∧ q.ids j < finish := by
+        have e : q.ids j = (q.outputWires ⟨j,u⟩).val := by simp [Instance.ids,u]
+        rw [e]
+        exact ⟨boundedColumn.instantiateFreshOutput w ⟨j,u⟩ l,
+          Nat.lt_of_lt_of_le (q.outputWires ⟨j,u⟩).isLt goes⟩
+      have edge : (fun i : Fin 8 => q.ids (boundedOutput i).val) =
+          (fun i => (next i).val) := by
+        funext i
+        simp only [next,Instance.ids,dif_pos (boundedOutput i).isLt]
+      have restFrames : BoundedRipple (p.output (q.circuit.output [])) base finish
+        (fun i => q.ids (boundedOutput i).val) rest (fun i => (last i).val) := by
+        rw [edge]
+        exact frames.retain sub (by omega : base ≤ q.finish) (Nat.le_refl _)
+      have actual := BoundedRipple.cons q.ids
+        ((boundedColumn.instantiateRealized w []).mono (p.keep (q.circuit.output []))) rg restFrames
+      rw [i8,i9,i10] at actual
+      have start : (fun i : Fin 8 => q.ids i.val) = fun i => (prior i).val := funext left
+      rwa [start] at actual
     · intro row bad
       exact inc2 _ (remaining row bad)
     · intro h hh
@@ -545,6 +603,8 @@ theorem emitBoundedWords (xs : List (Nat × Nat × Nat)) (nonempty : xs ≠ [])
         (fun i => p.evaluate v (last i).val) =
           xs.foldl (fun s bits => boundedStep s (v bits.1) (v bits.2.1) (v bits.2.2)) boundedSeed) ∧
       ∃ g, ∃ out : Emission f g, Bounded finish g ∧
+        BoundedRipple g base finish (fun i => (if boundedSeed i then hi else lo).val) xs
+          (fun i => (last i).val) ∧
         [((last 1).val,true),((last 2).val,false),((last 3).val,false),((last 4).val,true)] ∈ g ∧
         [((last 1).val,true),((last 2).val,false),((last 3).val,false),((last 5).val,false),
           ((last 6).val,true)] ∈ g ∧
@@ -558,7 +618,7 @@ theorem emitBoundedWords (xs : List (Nat × Nat × Nat)) (nonempty : xs ≠ [])
     · simpa [prior,e] using hlo
     · simpa [prior,e] using hhi
   obtain ⟨stem,t,initial,sz0⟩ := seedBoundedState (fun i => (prior i).val) units
-  obtain ⟨finish,p,last,shape,inj,ev,g,u,pruned,exitLink,sz1⟩ :=
+  obtain ⟨finish,p,last,shape,inj,ev,frames,g,u,pruned,exitLink,sz1⟩ :=
     boundedRun xs inputs prior none (by simp) initial
   obtain ⟨g2,z,h1,h2,h3,sz2⟩ :=
     boundedLinks (fun j => (last j).val) (inj (Or.inr nonempty)) pruned
@@ -576,12 +636,16 @@ theorem emitBoundedWords (xs : List (Nat × Nat × Nat)) (nonempty : xs ≠ [])
     obtain ⟨j,_,rfl⟩ := List.mem_map.mp hl
     exact (last j.1).isLt
   let out := (p.emit hf).append (.batch v .nil)
-  refine ⟨finish,p,last,shape,?_,safe,out,outBound,?_,?_,?_,?_,?_⟩
+  refine ⟨finish,p,last,shape,?_,safe,out,outBound,?_,?_,?_,?_,?_,?_⟩
   · intro v htrue hfalse
     have e : (fun i => v (prior i).val) = boundedSeed := by
       funext i
       cases h : boundedSeed i <;> simp [prior,h,htrue,hfalse]
     rw [ev,e]
+  · apply frames.retain _ (Nat.le_refl _) (Nat.le_refl _)
+    intro c hc
+    have inc : c ∈ p.output f := p.outputSub f [] (p.output f) (fun _ h => h) (by simp) c hc
+    exact inc4 _ (z1.keep _ (u1.keep _ (t1.keep _ inc))) (p.outputBound hf _ inc)
   · exact retain [(1,true),(2,false),(3,false),(4,true)] h1
   · exact retain [(1,true),(2,false),(3,false),(5,false),(6,true)] h2
   · exact retain [(1,true),(2,false),(3,false),(5,false),(7,true)] h3
