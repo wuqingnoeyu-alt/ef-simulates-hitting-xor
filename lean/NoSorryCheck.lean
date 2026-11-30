@@ -124,3 +124,17 @@ import HittingXor
 #print axioms HittingXor.ER.rejectLinkedClause
 #print axioms HittingXor.ER.oneCoordinateDot
 #print axioms HittingXor.ER.emitCertificateExclusions
+
+#print axioms HittingXor.ER.emitPinnedClause
+#print axioms HittingXor.ER.Circuit.instantiateNewIndex
+#print axioms HittingXor.ER.boundedSeedAllowed
+#print axioms HittingXor.ER.boundedStateClosed
+#print axioms HittingXor.ER.boundedStateConcludes
+#print axioms HittingXor.ER.boundedColumnBit
+#print axioms HittingXor.ER.seedBoundedState
+#print axioms HittingXor.ER.boundedWireUnique
+#print axioms HittingXor.ER.boundedColumnAdvance
+#print axioms HittingXor.ER.boundedRun
+#print axioms HittingXor.ER.boundedClause
+#print axioms HittingXor.ER.boundedLinks
+#print axioms HittingXor.ER.emitBoundedWords

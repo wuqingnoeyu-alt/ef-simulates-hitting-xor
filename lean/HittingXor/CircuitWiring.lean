@@ -108,6 +108,22 @@ theorem Circuit.instantiateFreshOutput (p : Circuit n k) (w : Wiring n base) (i 
       have hz := rest.instantiateOldOutput w.next i (by omega)
       simp [Circuit.instantiate, hz, Wiring.next, he]
 
+/-- A new template ID is shifted by the input arena difference; aliasing
+    in the original input map cannot alias distinct new gates. -/
+theorem Circuit.instantiateNewIndex (p : Circuit n k) (w : Wiring n base)
+    (i : Fin k) (fresh : n ≤ i.val) :
+    ((p.instantiate w).outputWires i).val = base + (i.val-n) := by
+  induction p generalizing base with
+  | stop => have := i.isLt; omega
+  | @gate n k a b ha hb rest ih =>
+    by_cases h : n+1 ≤ i.val
+    · change ((rest.instantiate w.next).outputWires i).val = _
+      rw [ih w.next i h]
+      omega
+    · have he : i.val = n := by omega
+      have hz := rest.instantiateOldOutput w.next i (by omega)
+      simp [Circuit.instantiate, hz, Wiring.next, he]
+
 /-- Reuse a local circuit implication at arbitrary earlier wires. The
     emitted clauses use the actual IDs, even when mapped inputs coincide. -/
 theorem Circuit.emitWiredRow (p : Circuit n k) (w : Wiring n base)

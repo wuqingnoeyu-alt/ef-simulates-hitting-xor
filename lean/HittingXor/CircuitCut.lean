@@ -131,6 +131,49 @@ theorem Circuit.emitLocal (p : Circuit n k) (xs : List Nat)
       t.cost + 2 ≤ (7*(k-n)+12) * 2^xs.length := by
   simpa using p.emitLocalFrom (f := f) (w := 0) xs input (fun v => Or.inl (denied v))
 
+/-- Compile a local implication on earlier wires. The target literals
+    supply some falsified bits; split only on the remaining wires. -/
+theorem emitPinnedClause (xs : List Nat) (vTarget : Valuation)
+    (consistent : ∀ l ∈ c, vTarget l.1 = !l.2)
+    (rows : ∀ v : Valuation, (∀ l ∈ c, v l.1 = !l.2) ->
+      ∃ r, r ∈ f ∧ r.length ≤ w ∧
+        (∀ l ∈ r, l.1 ∈ xs ++ c.map Prod.fst ∧ v l.1 = !l.2)) :
+    ∃ g, ∃ t : Trace f g, c ∈ g ∧ t.cost + 2 ≤ (3*w+3) * 2^xs.length := by
+  let prior := c.map Prod.fst
+  have cov : Covered prior c := by
+    intro j hj
+    obtain ⟨⟨i,b⟩,hm,rfl⟩ := List.mem_map.mp hj
+    cases b
+    · exact Or.inr hm
+    · exact Or.inl hm
+  have build (d : Clause) (inc : ∀ l ∈ c, l ∈ d) (hd : Covered (xs ++ prior) d) :
+      ∃ leaf : Cut f d, leaf.within 0 (3*w+1) := by
+    let v : Valuation := fun j => if j ∈ prior then vTarget j else !d.contains (j,true)
+    have hval (l : Lit) (hl : l ∈ c) : v l.1 = !l.2 := by
+      have h : l.1 ∈ prior := List.mem_map.mpr ⟨l,hl,rfl⟩
+      simpa [v,h] using consistent l hl
+    obtain ⟨r,hr,hw,all⟩ := rows v hval
+    have forced (i : Nat) (hi : i ∈ xs ++ prior) : (i,!v i) ∈ d := by
+      by_cases h : i ∈ prior
+      · obtain ⟨⟨j,b⟩,hm,rfl⟩ := List.mem_map.mp h
+        have hv : v j = !b := hval _ hm
+        simpa [hv] using inc _ hm
+      · by_cases hp : (i,true) ∈ d
+        · simp [v,h,hp]
+        · have hn := (hd i hi).resolve_left hp
+          simpa [v,h,hp] using hn
+    let reason : Reason f d [] [] := ⟨r,hr,by
+      intro l hl
+      obtain ⟨hi,hv⟩ := all l hl
+      have hf := forced _ hi
+      simp only [forcedOn, List.not_mem_nil, or_false]
+      simpa [flip,hv] using hf⟩
+    exact ⟨.leaf .empty reason,by
+      change 0 + 3*r.length + 1 ≤ 3*w+1
+      omega⟩
+  obtain ⟨cut,hc⟩ := Cut.branch xs prior cov build
+  exact cut.build xs.length (3*w+1) hc
+
 private def doubleInputXor : Circuit 1 4 :=
   .gate (0,true) (0,false) (by decide) (by decide) <|
   .gate (0,false) (0,true) (by decide) (by decide) <|
