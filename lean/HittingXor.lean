@@ -23,3 +23,6 @@ import HittingXor.StateClauses
 import HittingXor.ComparatorGates
 
 import HittingXor.CommutativityGates
+
+import HittingXor.AffineNormalization
+import HittingXor.GuardedWitness

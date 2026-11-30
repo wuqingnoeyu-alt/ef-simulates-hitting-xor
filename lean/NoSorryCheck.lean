@@ -55,3 +55,11 @@ import HittingXor
 #print axioms HittingXor.ER.commuteColumnBits
 #print axioms HittingXor.ER.commuteColumnAdvance
 #print axioms HittingXor.ER.commuteWord
+
+#print axioms HittingXor.Affine.combineRowsCorrect
+#print axioms HittingXor.Affine.constantRow
+#print axioms HittingXor.Affine.normalizedDisjointWitness
+#print axioms HittingXor.Affine.normalizedEntailmentWitness
+#print axioms HittingXor.ER.guardedXorZero
+#print axioms HittingXor.ER.propagateWitnessZero
+#print axioms HittingXor.ER.closeWitnessConflict
