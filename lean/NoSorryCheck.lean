@@ -27,3 +27,17 @@ import HittingXor
 #print axioms HittingXor.ER.finishEmission
 #print axioms HittingXor.Word.rippleExact
 #print axioms HittingXor.Word.leColumnCorrect
+
+#print axioms HittingXor.ER.Circuit.closeSteps
+#print axioms HittingXor.ER.Circuit.clauseCount
+#print axioms HittingXor.ER.Circuit.instantiateSize
+#print axioms HittingXor.ER.Circuit.instantiateEvaluate
+#print axioms HittingXor.ER.Circuit.instantiateAvailable
+#print axioms HittingXor.ER.Circuit.conflictLeaf
+#print axioms HittingXor.ER.Circuit.emitLocal
+#print axioms HittingXor.ER.Circuit.emitWiredRow
+#print axioms HittingXor.ER.doubleInputXorCancelled
+#print axioms HittingXor.ER.fullAdderBits
+#print axioms HittingXor.ER.fullAdderRow
+#print axioms HittingXor.ER.Circuit.outputThen
+#print axioms HittingXor.ER.Circuit.emitCost

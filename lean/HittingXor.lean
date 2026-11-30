@@ -12,3 +12,9 @@ import HittingXor.GateLocal
 import HittingXor.Examples
 import HittingXor.Emission
 import HittingXor.Words
+
+import HittingXor.Circuit
+import HittingXor.GatePropagation
+import HittingXor.CircuitCut
+import HittingXor.CircuitWiring
+import HittingXor.AdderGates
