@@ -59,3 +59,7 @@ import HittingXor.CompactEncoding
 import HittingXor.RootBoundary
 import HittingXor.CapTransport
 import HittingXor.CapSumAlign
+import HittingXor.CapDouble
+import HittingXor.CapBranch
+import HittingXor.CapBoundary
+import HittingXor.LeafPhysical

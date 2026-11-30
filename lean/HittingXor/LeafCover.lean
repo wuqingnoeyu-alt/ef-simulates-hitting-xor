@@ -13,7 +13,7 @@ private theorem resolveHead (pivot : Nat) (a b c : Clause)
     .res (s := true) left right (.weak (List.mem_cons_self ..) sub .nil)
   exact ⟨_,tr,List.mem_cons_self ..,Nat.le_refl 2⟩
 
-private theorem coverStep (prev hit cur : Nat) (used : Clause)
+theorem coverStep (prev hit cur : Nat) (used : Clause)
     (localRow : [(cur,false),(prev,true),(hit,true)] ∈ f)
     (covered : (prev,false)::used ∈ f) :
     ∃ g, ∃ t : Trace f g, (cur,false)::(hit,true)::used ∈ g ∧ t.cost ≤ 3 := by
@@ -24,7 +24,7 @@ private theorem coverStep (prev hit cur : Nat) (used : Clause)
     (List.mem_cons_self ..) (t.keep _ covered) (by simp [a,List.mem_append,or_assoc])
   exact ⟨g,t.thenDo u,hc,by rw [Trace.costThen]; change 1+u.cost ≤ 3; omega⟩
 
-private theorem excludeStep (prev hit cur future : Nat)
+theorem excludeStep (prev hit cur future : Nat)
     (localRow : [(cur,false),(prev,true),(hit,true)] ∈ f)
     (before : [(prev,false),(future,false)] ∈ f)
     (pair : [(hit,false),(future,false)] ∈ f) :
@@ -54,7 +54,7 @@ def leafLocalRows (seed : Nat) (steps : List (Nat × Nat)) : Cnf :=
   | (hit,out)::rest =>
     [(out,false),(seed,true),(hit,true)] :: leafLocalRows out rest
 
-private theorem liftExcluded (lo : Nat) (hits : List Nat) (zero : [(lo,false)] ∈ f) :
+theorem liftExcluded (lo : Nat) (hits : List Nat) (zero : [(lo,false)] ∈ f) :
     ∃ g, ∃ t : Trace f g, (∀ h ∈ hits, [(lo,false),(h,false)] ∈ g) ∧
       t.cost ≤ hits.length := by
   let cs := hits.map (fun h => [(lo,false),(h,false)])
