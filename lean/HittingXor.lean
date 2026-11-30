@@ -48,3 +48,4 @@ import HittingXor.LeafCover
 import HittingXor.TermWordGates
 import HittingXor.RegroupWiring
 import HittingXor.RegroupTransport
+import HittingXor.CompactEncoding

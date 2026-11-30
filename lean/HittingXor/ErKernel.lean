@@ -66,7 +66,7 @@ private theorem preserve {ρ : Valuation} {f : Cnf} {v : Nat} {b : Bool}
   refine ⟨l, hm, ?_⟩
   simpa [holds, change, hf c hc l hm] using hl
 
-private theorem gateModel {ρ : Valuation} {f : Cnf} {v : Nat} {a b : Lit}
+theorem gateModel {ρ : Valuation} {f : Cnf} {v : Nat} {a b : Lit}
     (h : model ρ f) (hf : fresh v f) (ha : a.1 ≠ v) (hb : b.1 ≠ v) :
     ∃ σ, model σ (ext v a b ++ f) := by
   classical
@@ -92,6 +92,14 @@ private theorem gateModel {ρ : Valuation} {f : Cnf} {v : Nat} {a b : Lit}
       · exact ⟨(v,false), by simp, yy.trans (if_neg (fun hh => h2 hh.2))⟩
   · exact preserve h hf c ho
 
+theorem truthModel {ρ : Valuation} {f : Cnf} {v : Nat}
+    (h : model ρ f) (hf : fresh v f) :
+    ∃ σ, model σ ([(v,true)] :: f) := by
+  let σ := change ρ v true
+  have ht : satisfies σ [(v,true)] :=
+    ⟨(v,true), by simp, by simp [holds, σ, change]⟩
+  exact ⟨σ,addClause (preserve h hf) ht⟩
+
 theorem sound {f : Cnf} (r : Refutation f) : ∀ ρ, ¬ model ρ f := by
   induction r with
   | done mem =>
@@ -111,9 +119,7 @@ theorem sound {f : Cnf} (r : Refutation f) : ∀ ρ, ¬ model ρ f := by
     exact ih σ hs
   | @truth f v hf _ ih =>
     intro ρ h
-    let σ := change ρ v true
-    have ht : satisfies σ [(v,true)] :=
-      ⟨(v,true), by simp, by simp [holds, σ, change]⟩
-    exact ih σ (addClause (preserve h hf) ht)
+    obtain ⟨σ,hs⟩ := truthModel h hf
+    exact ih σ hs
 
 end HittingXor.ER
