@@ -286,3 +286,7 @@ import HittingXor
 #print axioms HittingXor.ER.readLitAppend
 #print axioms HittingXor.ER.readClauseAppend
 #print axioms HittingXor.ER.interleavedCompactRegression
+#print axioms HittingXor.ER.matchRealizedRegroup
+#print axioms HittingXor.ER.reuseAlignedBounded
+#print axioms HittingXor.ER.emitRegroupForRipples
+#print axioms HittingXor.ER.emitParentAccumulatorStep
