@@ -199,4 +199,44 @@ theorem emitParentAccumulatorStep (raw : List (Fin 4 → Nat))
   · simp only [tail,Emission.costAppend,Emission.cost,tc,Trace.costThen]
     omega
 
+/-- Read four physical words columnwise, preserving all addressed IDs. -/
+def quadColumns (a b c d : WidthWord base w) : List (Fin 4 → Nat) :=
+  List.ofFn fun j : Fin w => fun i =>
+    if i = 0 then a.ids[j.val]'(a.length.symm ▸ j.isLt)
+    else if i = 1 then b.ids[j.val]'(b.length.symm ▸ j.isLt)
+    else if i = 2 then c.ids[j.val]'(c.length.symm ▸ j.isLt)
+    else d.ids[j.val]'(d.length.symm ▸ j.isLt)
+
+theorem quadColumnsLength (a b c d : WidthWord base w) : (quadColumns a b c d).length = w := by
+  simp [quadColumns]
+
+theorem quadColumnsBound (a b c d : WidthWord base w) (r : Fin 4 → Nat)
+    (hr : r ∈ quadColumns a b c d) (i : Fin 4) : r i < base := by
+  obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp hr
+  simp only [quadColumns,List.getElem_ofFn]
+
+  split <;> first | exact Fin.isLt _ | (split <;> first | exact Fin.isLt _ | (split <;> exact Fin.isLt _))
+
+theorem quadColumnsPairs (a b c d : WidthWord base w) :
+    let q := quadColumns a b c d
+    q.map (fun x => (x 0,x 1)) = (a.ids.map Fin.val).zip (b.ids.map Fin.val) ∧
+    q.map (fun x => (x 2,x 3)) = (c.ids.map Fin.val).zip (d.ids.map Fin.val) ∧
+    q.map (fun x => (x 0,x 2)) = (a.ids.map Fin.val).zip (c.ids.map Fin.val) ∧
+    q.map (fun x => (x 1,x 3)) = (b.ids.map Fin.val).zip (d.ids.map Fin.val) := by
+  dsimp only
+  refine ⟨?_,?_,?_,?_⟩
+  all_goals
+    apply List.ext_getElem (by simp [quadColumnsLength,a.length,b.length,c.length,d.length])
+    intro i hi hj
+    simp [quadColumns,List.getElem_zip]
+
+/-- The physical ordinary adder interface directly consumes two width
+    words, without unbounded conversions or loss of the output IDs. -/
+theorem realizedWidthAdder (a b : WidthWord base w) (zero : Fin base) (f : Cnf) :
+    let p := buildWord (pairWords a b) zero
+    RealizedRipple (p.circuit.output f) zero.val ((a.ids.map Fin.val).zip (b.ids.map Fin.val))
+      (p.sum.map Fin.val) p.carry.val := by
+  simpa only [pairWords,List.zip_map,Prod.map] using
+    buildWordRealizedRipple (pairWords a b) zero f
+
 end HittingXor.ER

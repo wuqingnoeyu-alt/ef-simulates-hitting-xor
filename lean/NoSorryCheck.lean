@@ -290,3 +290,14 @@ import HittingXor
 #print axioms HittingXor.ER.reuseAlignedBounded
 #print axioms HittingXor.ER.emitRegroupForRipples
 #print axioms HittingXor.ER.emitParentAccumulatorStep
+#print axioms HittingXor.ER.Trail.replayUnits
+#print axioms HittingXor.ER.Circuit.emitEvaluatedUnits
+#print axioms HittingXor.ER.accumulateWordsKnown
+#print axioms HittingXor.ER.countFromHitsKnown
+#print axioms HittingXor.ER.capacityBitsLength
+#print axioms HittingXor.ER.capacityBitsValue
+#print axioms HittingXor.ER.emitRootCountUnits
+#print axioms HittingXor.ER.quadColumnsLength
+#print axioms HittingXor.ER.quadColumnsBound
+#print axioms HittingXor.ER.quadColumnsPairs
+#print axioms HittingXor.ER.realizedWidthAdder

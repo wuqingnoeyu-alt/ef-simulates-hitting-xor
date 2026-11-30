@@ -43,6 +43,7 @@ import HittingXor.CompactRefutation
 import HittingXor.PrefixWords
 import HittingXor.PrefixStages
 import HittingXor.PrefixCountGates
+import HittingXor.CountUnits
 import HittingXor.ProjectionLinks
 import HittingXor.LeafCover
 import HittingXor.TermWordGates

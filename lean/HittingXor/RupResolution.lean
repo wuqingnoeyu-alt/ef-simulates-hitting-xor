@@ -143,6 +143,10 @@ private theorem replay (p : Trail f c us) :
       simp only [Trail.work]
       omega
 
+theorem Trail.replayUnits (p : Trail f [] us) :
+    ∃ g, ∃ t : Trace f g, (∀ u ∈ us, [u] ∈ g) ∧ t.cost ≤ p.work :=
+  replay p
+
 /-- A unit-propagation witness for RUP can be expanded into pure resolution
     with weakening. The bound counts steps with reusable earlier clauses. -/
 theorem rupResolution (trail : Trail f target us) (conflict : Reason f target us []) :
