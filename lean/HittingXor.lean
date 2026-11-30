@@ -11,3 +11,4 @@ import HittingXor.SymbolicProjection
 import HittingXor.GateLocal
 import HittingXor.Examples
 import HittingXor.Emission
+import HittingXor.Words

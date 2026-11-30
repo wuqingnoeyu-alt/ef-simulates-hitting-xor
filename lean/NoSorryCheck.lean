@@ -25,3 +25,5 @@ import HittingXor
 #print axioms HittingXor.ER.propagateFull
 #print axioms HittingXor.ER.closeCover
 #print axioms HittingXor.ER.finishEmission
+#print axioms HittingXor.Word.rippleExact
+#print axioms HittingXor.Word.leColumnCorrect
