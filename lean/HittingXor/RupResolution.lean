@@ -183,4 +183,12 @@ theorem rupEmpty (trail : Trail f [] us) (conflict : Reason f [] us []) :
   rw [Trace.closeSteps]
   simpa [r, Refutation.steps] using sz
 
+/-- Eliminate a linked original clause using the syntactic falsifier
+    implications, preserving the hit wire as a one-literal conclusion. -/
+theorem rejectLinkedClause (hit : Nat) (src : Clause) (mem : src ∈ f)
+    (falsifies : ∀ l ∈ src, [flip l,(hit,false)] ∈ f) :
+    ∃ g, ∃ t : Trace f g, [(hit,false)] ∈ g ∧ t.cost ≤ 3*src.length+1 :=
+  discharge [] [(hit,false)] [] src f (by simp) mem
+    (fun l hl => Or.inr (falsifies l hl))
+
 end HittingXor.ER

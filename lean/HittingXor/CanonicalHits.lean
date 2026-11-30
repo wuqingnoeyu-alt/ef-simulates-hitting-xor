@@ -143,42 +143,48 @@ theorem sharedPairSelector (rows : Fin r → Affine.Equation) (a b : List (Fin r
     simpa using neg
 
 private theorem emitJobExclusion (w : Wiring (r+q*(r+1)) n)
-    (choose : Fin q → Fin r → Bool) (j : Fin q) (a b : List (Fin r)) (left right : Nat)
+    (choose : Fin q → Fin r → Bool) (j : Fin q) (a b : List (Fin r)) (left right : Lit)
     (facts : MultiFacts f w choose (fun _ => true) j)
     (support : ∀ i, choose j i = true → i ∈ a ∨ i ∈ b)
-    (pa : ∀ i ∈ a, [(left,false),((w (sharedTerm q i)).val,false)] ∈ f)
-    (pb : ∀ i ∈ b, [(right,false),((w (sharedTerm q i)).val,false)] ∈ f) :
-    ∃ g, ∃ t : Trace f g, [(left,false),(right,false)] ∈ g ∧ t.cost ≤ 25*r+2 := by
+    (pa : ∀ i ∈ a, [left,((w (sharedTerm q i)).val,false)] ∈ f)
+    (pb : ∀ i ∈ b, [right,((w (sharedTerm q i)).val,false)] ∈ f ∨
+      [((w (sharedTerm q i)).val,false),right] ∈ f) :
+    ∃ g, ∃ t : Trace f g, [left,right] ∈ g ∧ t.cost ≤ 25*r+2 := by
   let localW : Wiring (2*r+1) n := fun i => w (sharedLane j i)
-  let guard : Clause := [(left,false),(right,false)]
+  let guard : Clause := [left,right]
   let picks := (List.ofFn fun i : Fin r => i).filter (choose j)
   let cs : List Clause := picks.map (fun i => ((localW (termLane i)).val,false)::guard)
   obtain ⟨stem,t,haveAll,tc⟩ := deriveBatch f cs 1 (by
     intro c hc
     obtain ⟨i,hi,rfl⟩ := List.mem_map.mp hc
     let c : Clause := ((localW (termLane i)).val,false)::guard
-    have one : [(left,false),((localW (termLane i)).val,false)] ∈ f ∨
-        [(right,false),((localW (termLane i)).val,false)] ∈ f := by
+    have one : [left,((localW (termLane i)).val,false)] ∈ f ∨
+        [right,((localW (termLane i)).val,false)] ∈ f ∨
+        [((localW (termLane i)).val,false),right] ∈ f := by
       have eq : (localW (termLane i)).val = (w (sharedTerm q i)).val := by
         simp [localW]
       rw [eq]
       rcases support i (List.mem_filter.mp hi).2 with ha | hb
       · exact Or.inl (pa i ha)
       · exact Or.inr (pb i hb)
-    have weaken (wire : Nat) (hg : (wire,false) ∈ guard)
-        (hp : [(wire,false),((localW (termLane i)).val,false)] ∈ f) :
+
+    have weaken (cl : Clause) (hp : cl ∈ f) (sub : ∀ x ∈ cl, x ∈ c) :
         ∃ g, ∃ t : Trace f g, c ∈ g ∧ t.cost ≤ 1 := by
-      have sub : ∀ x ∈ [(wire,false),((localW (termLane i)).val,false)], x ∈ c := by
-        intro x hx
-        simp only [List.mem_cons,List.not_mem_nil,or_false] at hx
-        rcases hx with rfl | rfl
-        · exact List.mem_cons_of_mem _ hg
-        · exact List.mem_cons_self ..
       let t : Trace f (c::f) := .weak (b := c) hp sub .nil
       exact ⟨c::f,t,List.mem_cons_self ..,Nat.le_refl 1⟩
-    rcases one with ha | hb
-    · exact weaken _ (by simp [guard]) ha
-    · exact weaken _ (by simp [guard]) hb)
+    rcases one with ha | hb | hh
+    · exact weaken _ ha (by
+        intro x hx
+        simp only [c,guard,List.mem_cons,List.not_mem_nil,or_false] at hx ⊢
+        exact hx.elim (fun hl => Or.inr (Or.inl hl)) Or.inl)
+    · exact weaken _ hb (by
+        intro x hx
+        simp only [c,guard,List.mem_cons,List.not_mem_nil,or_false] at hx ⊢
+        exact hx.elim (fun hl => Or.inr (Or.inr hl)) Or.inl)
+    · exact weaken _ hh (by
+        intro x hx
+        simp only [c,guard,List.mem_cons,List.not_mem_nil,or_false] at hx ⊢
+        exact hx.elim Or.inl (fun hl => Or.inr (Or.inr hl))))
   have terms (i : Fin r) (hi : choose j i = true) :
       ((localW (termLane i)).val,false)::guard ∈ stem := by
     apply haveAll
@@ -200,10 +206,57 @@ private theorem emitJobExclusion (w : Wiring (r+q*(r+1)) n)
 
 /-- Compile all requested pairs together. Each complete original flat
     receives one hit wire regardless of the number of pairs using it. -/
-theorem emitCanonicalExclusions (ws : List Nat) (rows : Fin r → Affine.Equation)
-    (groups : Fin k → List (Fin r)) (pairs : Fin q → Fin k × Fin k)
+structure AtomicRow (r : Nat) where
+  row : Fin r
+  input : Nat
+  sign : Bool
+
+def AtomicRow.tracker (a : AtomicRow r) (q : Nat) : AtomTrack (r+q*(r+1)) :=
+  ⟨sharedTerm q a.row,a.input,a.sign⟩
+
+def targetRows (groups : Fin k → List (Fin r)) (atoms : Fin t → AtomicRow r) :
+    Fin k ⊕ Fin t → List (Fin r)
+  | .inl i => groups i
+  | .inr a => [(atoms a).row]
+
+def targetDenial (hits : Wiring k n) (atoms : Fin t → AtomicRow r) : Fin k ⊕ Fin t → Lit
+  | .inl i => ((hits i).val,false)
+  | .inr a => ((atoms a).input,!(atoms a).sign)
+
+private theorem singleInputScan (ws : List Nat) (rows : Fin r → Affine.Equation)
+    (choose : Fin q → Fin r → Bool) (a : AtomicRow r)
+    (masked : ∀ j : Fin ws.length, (rows a.row).bits[j.val]?.getD false = (ws[j.val] == a.input))
+    (once : (ws.filter (fun x => x == a.input)).length = 1) :
+    (a.tracker q).scan false (multiCoords ws rows choose) = true := by
+  let xs := multiCoords ws rows choose
+  let track := a.tracker q
+  have projection : xs.map (fun x => x.2 track.lane) = ws.map (fun x => x == a.input) := by
+    unfold xs multiCoords
+    apply List.ext_getElem (by simp)
+    intro i h₁ h₂
+    rw [List.getElem_map,List.getElem_ofFn,List.getElem_map]
+    have hi : i < ws.length := by simpa using h₂
+    simpa [track,AtomicRow.tracker] using masked ⟨i,hi⟩
+  have filterLength {α : Type} (l : List α) (p : α → Bool) :
+      (l.filter p).length = ((l.map p).filter id).length := by
+    induction l with
+    | nil => rfl
+    | cons x xs ih => cases h : p x <;> simp [h,ih]
+  have count : (xs.filter (fun x => x.2 track.lane)).length = 1 := by
+    rw [filterLength,projection,← filterLength]
+    exact once
+  exact track.scanOnce xs false count
+
+theorem emitCanonicalTargets (ws : List Nat) (rows : Fin r → Affine.Equation)
+    (groups : Fin k → List (Fin r)) (atoms : Fin b → AtomicRow r)
+    (pairs : Fin q → Fin k × (Fin k ⊕ Fin b))
     (apart : ∀ j, Affine.Apart ws.length
-      (addressedFlat rows (groups (pairs j).1)) (addressedFlat rows (groups (pairs j).2)))
+      (addressedFlat rows (groups (pairs j).1)) (addressedFlat rows (targetRows groups atoms (pairs j).2)))
+    (atomBound : ∀ a, (atoms a).input < n)
+    (atomRhs : ∀ a, (rows (atoms a).row).rhs = (atoms a).sign)
+    (atomMask : ∀ a, ∀ j : Fin ws.length,
+      (rows (atoms a).row).bits[j.val]?.getD false = (ws[j.val] == (atoms a).input))
+    (atomOnce : ∀ a, (ws.filter (fun x => x == (atoms a).input)).length = 1)
     (cap : Nat) (groupBound : ∀ i, (groups i).length ≤ cap)
     (bounded : ∀ j ∈ ws, j < n) (hf : Bounded n f) :
     let lanes := r+q*(r+1)
@@ -213,14 +266,14 @@ theorem emitCanonicalExclusions (ws : List Nat) (rows : Fin r → Affine.Equatio
       (∀ v, v n = true → v (n+1) = false → ∀ i,
         p.evaluate v (hits i).val = Affine.holds (addressedFlat rows (groups i)) (ws.map v)) ∧
       ∃ g, ∃ e : Emission f g,
-        (∀ j, [((hits (pairs j).1).val,false),((hits (pairs j).2).val,false)] ∈ g) ∧
+        (∀ j, [((hits (pairs j).1).val,false),targetDenial hits atoms (pairs j).2] ∈ g) ∧
         e.cost ≤ 4+(ws.length*(5*lanes)+k*cap)+
-          (8*rules+ws.length*(rules*(128*(35*lanes+21)))+k*(cap*(cap+1))+q*(25*r+2)) := by
+          (8*rules+2*b+ws.length*(rules*(128*(35*lanes+21))+b*(8*(35*lanes+18)))+k*(cap*(cap+1))+q*(25*r+2)) := by
   classical
   dsimp only
   let lanes := r+q*(r+1)
   let rules := q*(r+2)
-  let witness := fun j => sharedPairSelector rows (groups (pairs j).1) (groups (pairs j).2)
+  let witness := fun j => sharedPairSelector rows (groups (pairs j).1) (targetRows groups atoms (pairs j).2)
     ws.length (apart j)
   let choose : Fin q → Fin r → Bool := fun j => Classical.choose (witness j)
   have spec (j : Fin q) := Classical.choose_spec (witness j)
@@ -234,21 +287,53 @@ theorem emitCanonicalExclusions (ws : List Nat) (rows : Fin r → Affine.Equatio
     cases e : bits i with
     | false => simpa [e,falsity] using falseUnit
     | true => simpa [e,truth] using truthUnit
-  obtain ⟨mid,p,last,sz,ev,g,t,facts,tc⟩ :=
-    emitMultiParity ws rows choose (fun _ => true)
+
+  let tracks := List.ofFn (fun a => (atoms a).tracker q)
+  have trackMem (a : Fin b) : (atoms a).tracker q ∈ tracks :=
+    List.mem_iff_getElem.mpr ⟨a.val,by simp [tracks],by simp [tracks]⟩
+  have trackCases (t : AtomTrack lanes) (h : t ∈ tracks) : ∃ a : Fin b, t = (atoms a).tracker q := by
+    obtain ⟨a,ha,e⟩ := List.mem_iff_getElem.mp h
+    unfold tracks at ha e
+    rw [List.getElem_ofFn] at e
+    exact ⟨_,e.symm⟩
+  obtain ⟨mid,p,last,sz,ev,g,t,facts,tracked,tc⟩ :=
+    emitMultiParityTracked ws rows choose (fun _ => true)
       (fun j hj => by have := bounded j hj; omega) seed unit
-      (fun j => (spec j).2.1) (fun d j => (spec j).2.2 d)
+      (fun j => (spec j).2.1) (fun d j => (spec j).2.2 d) tracks
+      (by intro a h; obtain ⟨i,rfl⟩ := trackCases a h; have := atomBound i
+          change (atoms i).input < n+2; omega)
+      (by intro a h; obtain ⟨i,rfl⟩ := trackCases a h
+          simpa [AtomicRow.tracker] using atomRhs i)
+      (by intro j a h hh; obtain ⟨i,rfl⟩ := trackCases a h
+          simpa [AtomicRow.tracker,atomMask i j] using hh)
   let terms : Fin k → List (Fin mid) := fun i => (groups i).map (fun j => last (sharedTerm q j))
   let root := up (show n+2 ≤ mid by omega) truth
   obtain ⟨m,s,hits,midLe,sz',sem,h,u,proj,uc⟩ :=
     emitHitFamily (f := g) terms root cap (fun i => by simpa [terms] using groupBound i)
   let w : Wiring lanes m := fun j => up midLe (last j)
-  let clause := fun j : Fin q => [((hits (pairs j).1).val,false),((hits (pairs j).2).val,false)]
+  let clause := fun j : Fin q => [((hits (pairs j).1).val,false),targetDenial hits atoms (pairs j).2]
   let clauses := List.ofFn clause
   have keep (c : Clause) (hc : c ∈ g) : c ∈ h := u.keep _ (s.keep _ _ hc)
   have projected (i : Fin k) (j : Fin r) (hj : j ∈ groups i) :
       [((hits i).val,false),((w (sharedTerm q j)).val,false)] ∈ h :=
     proj i (last (sharedTerm q j)) (List.mem_map.mpr ⟨j,hj,rfl⟩)
+
+  have projAtom (a : Fin b) :
+      [((w (sharedTerm q (atoms a).row)).val,false),((atoms a).input,!(atoms a).sign)] ∈ h := by
+    have old := tracked _ (trackMem a) (atoms a).sign
+    rw [singleInputScan ws rows choose (atoms a) (atomMask a) (atomOnce a)] at old
+    have hp := keep _ old
+    unfold AtomTrack.clause AtomicRow.tracker at hp
+    generalize hs : (atoms a).sign = bit at hp ⊢
+    cases bit <;> simpa [w,up,hs] using hp
+  have targetProj (d : Fin k ⊕ Fin b) (i : Fin r) (hi : i ∈ targetRows groups atoms d) :
+      [targetDenial hits atoms d,((w (sharedTerm q i)).val,false)] ∈ h ∨
+      [((w (sharedTerm q i)).val,false),targetDenial hits atoms d] ∈ h := by
+    cases d with
+    | inl a => exact Or.inl (projected a i hi)
+    | inr a =>
+      obtain rfl := List.mem_singleton.mp hi
+      exact Or.inr (projAtom a)
   have facts' (j : Fin q) : MultiFacts h w choose (fun _ => true) j :=
     ⟨keep _ (facts j).1,keep _ (facts j).2.1,fun i => keep _ ((facts j).2.2 i)⟩
   obtain ⟨done,v,haveAll,vc⟩ := deriveBatch h clauses (25*r+2) (by
@@ -257,8 +342,10 @@ theorem emitCanonicalExclusions (ws : List Nat) (rows : Fin r → Affine.Equatio
     unfold clauses
     -- Both the returned clause and the guard name the shared hit IDs.
     rw [List.getElem_ofFn]
-    exact emitJobExclusion w choose _ (groups (pairs _).1) (groups (pairs _).2) _ _
-      (facts' _) (spec _).1 (projected _) (projected _))
+    let job : Fin q := ⟨j,by simpa [clauses] using hj⟩
+    exact emitJobExclusion w choose job (groups (pairs job).1) (targetRows groups atoms (pairs job).2)
+      ((hits (pairs job).1).val,false) (targetDenial hits atoms (pairs job).2)
+      (facts' _) (spec _).1 (projected _) (targetProj _))
   let all := p.thenDo s
   let defs := s.output (p.output head)
   have eq : all.output head = defs := p.outputThen s head
@@ -302,17 +389,41 @@ theorem emitCanonicalExclusions (ws : List Nat) (rows : Fin r → Affine.Equatio
       rw [castCost _ _ eq,Trace.costThen]
     have cl := show clauses.length = q from by simp [clauses]
     rw [cl] at vc
+    have trlen : tracks.length = b := by simp [tracks]
+    rw [trlen] at tc
     rw [Emission.costAppend,headCost]
     change 4+((all.emit arena).append (.batch emitted .nil)).cost ≤ _
     rw [Emission.costAppend]
     change 4+((all.emit arena).cost+(emitted.cost+0)) ≤ _
     rw [cost,ec,zc,Trace.costThen]
     change _ ≤ 4+(ws.length*(5*lanes)+k*cap)+
-      (8*rules+ws.length*(rules*(128*(35*lanes+21)))+k*(cap*(cap+1))+q*(25*r+2))
+      (8*rules+2*b+ws.length*(rules*(128*(35*lanes+21))+b*(8*(35*lanes+18)))+k*(cap*(cap+1))+q*(25*r+2))
     dsimp only [lanes,rules]
     omega
 
-private def rectangleCap (flats : List Affine.System) : Nat :=
+theorem emitCanonicalExclusions (ws : List Nat) (rows : Fin r → Affine.Equation)
+    (groups : Fin k → List (Fin r)) (pairs : Fin q → Fin k × Fin k)
+    (apart : ∀ j, Affine.Apart ws.length
+      (addressedFlat rows (groups (pairs j).1)) (addressedFlat rows (groups (pairs j).2)))
+    (cap : Nat) (groupBound : ∀ i, (groups i).length ≤ cap)
+    (bounded : ∀ j ∈ ws, j < n) (hf : Bounded n f) :
+    let lanes := r+q*(r+1)
+    let rules := q*(r+2)
+    ∃ m, ∃ p : Circuit (n+2) m, ∃ hits : Wiring k m,
+      m ≤ n+2+ws.length*(5*lanes)+k*cap ∧
+      (∀ v, v n = true → v (n+1) = false → ∀ i,
+        p.evaluate v (hits i).val = Affine.holds (addressedFlat rows (groups i)) (ws.map v)) ∧
+      ∃ g, ∃ e : Emission f g,
+        (∀ j, [((hits (pairs j).1).val,false),((hits (pairs j).2).val,false)] ∈ g) ∧
+        e.cost ≤ 4+(ws.length*(5*lanes)+k*cap)+
+          (8*rules+ws.length*(rules*(128*(35*lanes+21)))+k*(cap*(cap+1))+q*(25*r+2)) := by
+  let targets : Fin q → Fin k × (Fin k ⊕ Fin 0) := fun j => ((pairs j).1,.inl (pairs j).2)
+  obtain ⟨m,p,hits,sz,sem,g,e,proof,cost⟩ :=
+    emitCanonicalTargets ws rows groups Fin.elim0 targets apart (fun i => i.elim0)
+      (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) cap groupBound bounded hf
+  exact ⟨m,p,hits,sz,sem,g,e,proof,by simpa using cost⟩
+
+def rectangleCap (flats : List Affine.System) : Nat :=
   flats.foldr (fun flat k => max flat.length k) 1
 
 private theorem rectangleCapPos (flats : List Affine.System) : 0 < rectangleCap flats := by
@@ -322,7 +433,7 @@ private theorem rectangleCapPos (flats : List Affine.System) : 0 < rectangleCap 
     change 0 < max a.length (rectangleCap fs)
     exact Nat.lt_of_lt_of_le ih (Nat.le_max_right _ _)
 
-private theorem rectangleCapBound (flats : List Affine.System) (rs : Affine.System) (h : rs ∈ flats) :
+theorem rectangleCapBound (flats : List Affine.System) (rs : Affine.System) (h : rs ∈ flats) :
     rs.length ≤ rectangleCap flats := by
   induction flats with
   | nil => simp at h
@@ -332,7 +443,7 @@ private theorem rectangleCapBound (flats : List Affine.System) (rs : Affine.Syst
     · exact Nat.le_max_left _ _
     · exact Nat.le_trans (ih rest) (Nat.le_max_right _ _)
 
-private def flatRowIndex (flats : List Affine.System) (i : Fin flats.length)
+def flatRowIndex (flats : List Affine.System) (i : Fin flats.length)
     (j : Fin flats[i.val].length) : Fin (flats.length*rectangleCap flats) :=
   ⟨rectangleCap flats*i.val+j.val,by
     have hi := Nat.mul_le_mul_left (rectangleCap flats) (Nat.succ_le_of_lt i.isLt)
@@ -342,14 +453,14 @@ private def flatRowIndex (flats : List Affine.System) (i : Fin flats.length)
     rw [Nat.mul_add,Nat.mul_one,Nat.mul_comm (rectangleCap flats) flats.length] at hi
     omega⟩
 
-private def rectangleRows (flats : List Affine.System) (j : Fin (flats.length*rectangleCap flats)) :
+def rectangleRows (flats : List Affine.System) (j : Fin (flats.length*rectangleCap flats)) :
     Affine.Equation :=
   let c := rectangleCap flats
   let i := j.val/c
   let hi := (Nat.div_lt_iff_lt_mul (rectangleCapPos flats)).2 j.isLt
   (flats[i]'hi)[j.val%c]?.getD ⟨[],false⟩
 
-private theorem rectangleRead (flats : List Affine.System) (i : Fin flats.length)
+theorem rectangleRead (flats : List Affine.System) (i : Fin flats.length)
     (j : Fin flats[i.val].length) :
     rectangleRows flats (flatRowIndex flats i j) = flats[i.val][j.val] := by
   let c := rectangleCap flats
@@ -371,11 +482,11 @@ private theorem rectangleRead (flats : List Affine.System) (i : Fin flats.length
   rw [show flats[(c*i.val+j.val)/c] = flats[i.val] from atRow,hm]
   simp [j.isLt]
 
-private def rectangleGroup (flats : List Affine.System) (i : Fin flats.length) :
+def rectangleGroup (flats : List Affine.System) (i : Fin flats.length) :
     List (Fin (flats.length*rectangleCap flats)) :=
   List.ofFn (flatRowIndex flats i)
 
-private theorem rectangleSource (flats : List Affine.System) (i : Fin flats.length) :
+theorem rectangleSource (flats : List Affine.System) (i : Fin flats.length) :
     addressedFlat (rectangleRows flats) (rectangleGroup flats i) = flats[i.val] := by
   unfold addressedFlat rectangleGroup
   apply List.ext_getElem (by simp)
@@ -387,7 +498,7 @@ def flatPairs (k : Nat) : List (Fin k × Fin k) :=
   (List.ofFn fun i : Fin k => i).flatMap (fun i =>
     ((List.ofFn fun j : Fin k => j).filter (fun j => i.val < j.val)).map (Prod.mk i))
 
-private theorem memFlatPairs (i j : Fin k) :
+theorem memFlatPairs (i j : Fin k) :
     (i,j) ∈ flatPairs k ↔ i.val < j.val := by
   have all (i : Fin k) : i ∈ List.ofFn (fun j : Fin k => j) :=
     List.mem_iff_getElem.mpr ⟨i.val,by simp,by rw [List.getElem_ofFn]⟩

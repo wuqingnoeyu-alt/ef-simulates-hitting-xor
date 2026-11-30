@@ -32,3 +32,4 @@ import HittingXor.AffineChain
 import HittingXor.DisjointSubconflict
 import HittingXor.FlatConflict
 import HittingXor.CanonicalHits
+import HittingXor.CertificateExclusions

@@ -120,16 +120,16 @@ def ParityRule.Preserved (rule : ParityRule r) (mask : Fin r → Bool) : Prop :=
   ∀ row, rule.valid row = true →
     rule.valid (fun i => xor (row i) (mask (rule.index i))) = true
 
-theorem emitSharedColumn (old : Wiring r n) (j : Fin n) (mask : Fin r → Bool)
+theorem emitSharedRules (old : Wiring r n) (j : Fin n) (mask : Fin r → Bool)
     (rules : List (ParityRule r))
     (prior : ∀ q ∈ rules, q.Holds f old)
-    (preserve : ∀ q ∈ rules, q.Preserved mask) :
-    ∃ m, ∃ p : Circuit n m, ∃ new : Wiring r m,
-      m = n+5*r ∧
-      (∀ v i, p.evaluate v (new i).val = xor (v (old i).val) (mask i && v j.val)) ∧
-      ∃ g, ∃ t : Trace (p.output f) g,
-        (∀ q ∈ rules, q.Holds g new) ∧ t.cost ≤ rules.length * (128*(35*r+21)) := by
-  obtain ⟨m,p,new,sz,fresh,ev,avail⟩ := sharedParityColumn old j mask
+    (preserve : ∀ q ∈ rules, q.Preserved mask)
+    (p : Circuit n m) (new : Wiring r m) (sz : m = n+5*r)
+    (fresh : ∀ i, n ≤ (new i).val)
+    (ev : ∀ v i, p.evaluate v (new i).val = xor (v (old i).val) (mask i && v j.val))
+    (avail : ∀ k i, k (old i).val = true → k j.val = true → p.available k (new i).val = true) :
+    ∃ g, ∃ t : Trace (p.output f) g,
+      (∀ q ∈ rules, q.Holds g new) ∧ t.cost ≤ rules.length * (128*(35*r+21)) := by
   let budget := 128*(35*r+21)
   have step (q : ParityRule r) (hq : q ∈ rules) :
       ∃ g, ∃ t : Trace (p.output f) g, q.Holds g new ∧ t.cost ≤ budget := by
@@ -191,7 +191,20 @@ theorem emitSharedColumn (old : Wiring r n) (j : Fin n) (mask : Fin r → Bool)
       · rw [Trace.costThen,vc,List.length_cons,Nat.add_mul]
         omega
   obtain ⟨g,t,haveAll,cost⟩ := batch rules (fun _ h => h)
-  exact ⟨m,p,new,sz,ev,g,t,haveAll,cost⟩
+  exact ⟨g,t,haveAll,cost⟩
+
+theorem emitSharedColumn (old : Wiring r n) (j : Fin n) (mask : Fin r → Bool)
+    (rules : List (ParityRule r))
+    (prior : ∀ q ∈ rules, q.Holds f old)
+    (preserve : ∀ q ∈ rules, q.Preserved mask) :
+    ∃ m, ∃ p : Circuit n m, ∃ new : Wiring r m,
+      m = n+5*r ∧
+      (∀ v i, p.evaluate v (new i).val = xor (v (old i).val) (mask i && v j.val)) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        (∀ q ∈ rules, q.Holds g new) ∧ t.cost ≤ rules.length * (128*(35*r+21)) := by
+  obtain ⟨m,p,new,sz,fresh,ev,avail⟩ := sharedParityColumn old j mask
+  obtain ⟨g,t,inv,tc⟩ := emitSharedRules old j mask rules prior preserve p new sz fresh ev avail
+  exact ⟨m,p,new,sz,ev,g,t,inv,tc⟩
 
 abbrev SharedCoordinate (r : Nat) := Nat × (Fin r → Bool)
 
@@ -199,7 +212,7 @@ def sharedScan (v : Valuation) (i : Fin r) (s : Bool) : List (SharedCoordinate r
   | [] => s
   | (j,mask)::rest => sharedScan v i (xor s (mask i && v j)) rest
 
-private theorem sharedScanCongr (i : Fin r) (s : Bool) (xs : List (SharedCoordinate r))
+theorem sharedScanCongr (i : Fin r) (s : Bool) (xs : List (SharedCoordinate r))
     (same : ∀ x ∈ xs, v x.1 = w x.1) :
     sharedScan v i s xs = sharedScan w i s xs := by
   induction xs generalizing s with

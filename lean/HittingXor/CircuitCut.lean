@@ -83,6 +83,41 @@ theorem Circuit.emitLocalFrom (p : Circuit n k) (xs : List Nat)
   simpa only [Nat.add_assoc] using cut.build xs.length (7*(k-n)+3*w+10) hc
 
 
+/-- A goal literal fixes one input for every leaf. It need not be a
+    derived unit, and does not increase the cut depth. -/
+theorem Circuit.emitLocalPinned (p : Circuit n k) (xs : List Nat)
+    (input : ∀ j ∈ xs, j < n) (raw : Fin n) (bit : Bool)
+    (pin : (raw.val,!bit) ∈ c)
+    (rows : ∀ v : Valuation, v raw.val = bit →
+      p.closesLocal f (fun j => (j == raw.val) || xs.contains j) v c w) :
+    ∃ g, ∃ t : Trace (p.output f) g, c ∈ g ∧
+      t.cost + 2 ≤ (7*(k-n)+3*w+12) * 2^xs.length := by
+  have build (d : Clause) (inc : ∀ l ∈ c, l ∈ d) (cov : Covered xs d) :
+      ∃ leaf : Cut (p.output f) d, leaf.within 0 (7*(k-n)+3*w+10) := by
+    let v : Valuation := fun j => if j = raw.val then bit else !d.contains (j,true)
+    let known : Nat → Bool := fun j => (j == raw.val) || xs.contains j
+    have forced (j : Nat) (hj : known j = true) : flip (j,v j) ∈ d := by
+      by_cases same : j = raw.val
+      · subst j
+        change (raw.val, !(v raw.val)) ∈ d
+        simpa [v] using inc _ pin
+      · have hm : j ∈ xs := by simpa [known,same] using hj
+        change (j,!v j) ∈ d
+        by_cases hp : (j,true) ∈ d
+        · simp [v,same,hp]
+        · simpa [v,same,hp] using (cov j hm).resolve_left hp
+    have bd (j : Nat) (hj : known j = true) : j < n := by
+      by_cases same : j = raw.val
+      · simp [same]
+      · exact input _ (by simpa [known,same] using hj)
+    rcases rows v (by simp [v]) with ⟨i,hi,ok,hd⟩ | ⟨q,hq,hw,hfalse⟩
+    · obtain ⟨t,ht⟩ := p.conflictLeaf (d := 0) v known forced bd hi ok (inc _ hd)
+      exact ⟨t,t.withinIncrease ht (by omega)⟩
+    · obtain ⟨t,ht⟩ := p.premiseLeaf (d := 0) v known forced bd (p.keep f q hq) hw hfalse
+      exact ⟨t,t.withinIncrease ht (by omega)⟩
+  obtain ⟨cut,hc⟩ := Cut.branch xs [] (by simp [Covered]) (by simpa using build)
+  simpa only [Nat.add_assoc] using cut.build xs.length (7*(k-n)+3*w+10) hc
+
 /-- Prove a local implication by splitting only on its explicit external inputs.
     Each leaf chooses an assignment consistent with the negated clause literals
     on the split inputs, then constructs its gate reasons by propagation.

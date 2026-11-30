@@ -115,3 +115,12 @@ import HittingXor
 #print axioms HittingXor.ER.emitCanonicalExclusions
 #print axioms HittingXor.ER.flatPairsLength
 #print axioms HittingXor.ER.emitAllFlatExclusions
+#print axioms HittingXor.ER.Circuit.emitLocalPinned
+#print axioms HittingXor.ER.emitSharedRules
+#print axioms HittingXor.ER.seedAtomTracks
+#print axioms HittingXor.ER.emitTrackedParity
+#print axioms HittingXor.ER.emitMultiParityTracked
+#print axioms HittingXor.ER.emitCanonicalTargets
+#print axioms HittingXor.ER.rejectLinkedClause
+#print axioms HittingXor.ER.oneCoordinateDot
+#print axioms HittingXor.ER.emitCertificateExclusions

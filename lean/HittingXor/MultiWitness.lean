@@ -1,4 +1,5 @@
 import HittingXor.FlatConflict
+import HittingXor.AtomTracks
 
 namespace HittingXor.ER
 
@@ -157,13 +158,18 @@ def MultiFacts (f : Cnf) (w : Wiring (r+q*(r+1)) n)
 /-- Compile all requested chains in the same actual circuit. The input
     to each finite cut is a single coordinate and at most three old
     lane values, independent of how many other jobs are allocated. -/
-theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
+theorem emitMultiParityTracked (ws : List Nat) (rows : Fin r → Affine.Equation)
     (choose : Fin q → Fin r → Bool) (terminal : Fin q → Bool)
     (bounded : ∀ j ∈ ws, j < n) (seed : Wiring (r+q*(r+1)) n)
     (units : ∀ i, [((seed i).val,multiBits choose (fun k => (rows k).rhs) i)] ∈ f)
     (rhs : ∀ j, prefixParity (fun i => choose j i && (rows i).rhs) r = terminal j)
     (zero : ∀ x : Fin ws.length, ∀ j : Fin q,
-      prefixParity (fun i => choose j i && (rows i).bits[x.val]?.getD false) r = false) :
+      prefixParity (fun i => choose j i && (rows i).bits[x.val]?.getD false) r = false)
+    (tracks : List (AtomTrack (r+q*(r+1))))
+    (small : ∀ a ∈ tracks, a.input < n)
+    (start : ∀ a ∈ tracks, multiBits choose (fun k => (rows k).rhs) a.lane = a.rhs)
+    (supp : ∀ j : Fin ws.length, ∀ a ∈ tracks,
+      multiBits choose (fun i => (rows i).bits[j.val]?.getD false) a.lane = true → ws[j.val] = a.input) :
     let k := r+q*(r+1)
     let jobs := q*(r+2)
     ∃ m, ∃ p : Circuit n m, ∃ last : Wiring k m,
@@ -171,7 +177,9 @@ theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
       (∀ v i, p.evaluate v (last i).val = sharedScan v i (v (seed i).val) (multiCoords ws rows choose)) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
         (∀ j, MultiFacts g last choose terminal j) ∧
-        t.cost ≤ 8*jobs+ws.length*(jobs*(128*(35*k+21))) := by
+        (∀ a ∈ tracks, a.Holds g last (a.scan false (multiCoords ws rows choose))) ∧
+        t.cost ≤ 8*jobs+2*tracks.length+
+          ws.length*(jobs*(128*(35*k+21))+tracks.length*(8*(35*k+18))) := by
   dsimp only
   let rules := networkRules choose terminal
   have init (rule : ParityRule (r+q*(r+1))) (hr : rule ∈ rules) :
@@ -184,6 +192,8 @@ theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
     · apply fixedSeed; simpa using rhs j
     · exact stepSeed (choose j) _ i
   obtain ⟨mid,s,prior,sc⟩ := seedSharedParity seed _ rules units init
+  obtain ⟨initial,y,atoms,yc⟩ := seedAtomTracks (f := mid) seed tracks
+    (fun a ha => s.keep _ (start a ha ▸ units a.lane))
   let xs := multiCoords ws rows choose
   have bdd (x : SharedCoordinate (r+q*(r+1))) (hx : x ∈ xs) : x.1 < n := by
     obtain ⟨j,rfl⟩ := memberMultiCoords ws rows choose x hx
@@ -203,8 +213,14 @@ theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
       · apply fixedPreserve; simpa using zero k j
       · exact stepPreserve (choose j) _ i
     exact preserve row h
-  obtain ⟨m,p,last,sz,sem,g,t,h,tc⟩ := emitSharedParity xs bdd seed rules prior invariant
-  obtain ⟨stem,u,inc,uc⟩ := s.rebase (p.output f) (p.keep _)
+  have support (x : SharedCoordinate (r+q*(r+1))) (hx : x ∈ xs) (a : AtomTrack (r+q*(r+1)))
+      (ha : a ∈ tracks) (mask : x.2 a.lane = true) : x.1 = a.input := by
+    obtain ⟨j,rfl⟩ := memberMultiCoords ws rows choose x hx
+    exact supp j a ha mask
+  obtain ⟨m,p,last,sz,sem,g,t,h,tracked,tc⟩ := emitTrackedParity xs bdd seed rules
+    (fun rule hr row bad => y.keep _ (prior rule hr row bad)) invariant
+    tracks (fun _ => false) small support atoms
+  obtain ⟨stem,u,inc,uc⟩ := (s.thenDo y).rebase (p.output f) (p.keep _)
   obtain ⟨out,v,final,vc⟩ := t.rebase stem (p.outputSub _ _ _ u.keep inc)
   have jobs : rules.length = q*(r+2) := networkRulesLength choose terminal
   have width : xs.length = ws.length := by simp [xs,multiCoords]
@@ -214,7 +230,7 @@ theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
     apply fromEmbed j
     intro row bad
     exact final _ (h _ ((networkCases choose terminal _).2 ⟨j,l,mem,rfl⟩) row bad)
-  refine ⟨m,p,last,by simpa [width] using sz,sem,out,u.thenDo v,?_,?_⟩
+  refine ⟨m,p,last,by simpa [width] using sz,sem,out,u.thenDo v,?_,(fun a ha b => final _ (tracked a ha b)),?_⟩
   · intro j
 
     let z := prefixLane r 0 (Nat.zero_le _)
@@ -225,10 +241,30 @@ theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
     have mem : stepRule (choose j) i ∈ List.ofFn (fun k : Fin r => stepRule (choose j) k) :=
       List.mem_iff_getElem.mpr ⟨i.val,by simp,by rw [List.getElem_ofFn]⟩
     exact parityZeroClause _ (fact j (stepRule (choose j) i) (by simp [contradictionRules,mem]))
-  · rw [Trace.costThen,uc,vc]
+  · rw [Trace.costThen,uc,vc,Trace.costThen]
     rw [jobs] at sc
     rw [jobs,width] at tc
     omega
+
+theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
+    (choose : Fin q → Fin r → Bool) (terminal : Fin q → Bool)
+    (bounded : ∀ j ∈ ws, j < n) (seed : Wiring (r+q*(r+1)) n)
+    (units : ∀ i, [((seed i).val,multiBits choose (fun k => (rows k).rhs) i)] ∈ f)
+    (rhs : ∀ j, prefixParity (fun i => choose j i && (rows i).rhs) r = terminal j)
+    (zero : ∀ x : Fin ws.length, ∀ j : Fin q,
+      prefixParity (fun i => choose j i && (rows i).bits[x.val]?.getD false) r = false) :
+    let k := r+q*(r+1)
+    let jobs := q*(r+2)
+    ∃ m, ∃ p : Circuit n m, ∃ last : Wiring k m,
+      m = n+ws.length*(5*k) ∧
+      (∀ v i, p.evaluate v (last i).val = sharedScan v i (v (seed i).val) (multiCoords ws rows choose)) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        (∀ j, MultiFacts g last choose terminal j) ∧
+        t.cost ≤ 8*jobs+ws.length*(jobs*(128*(35*k+21))) := by
+  obtain ⟨m,p,last,sz,sem,g,t,facts,_,cost⟩ :=
+    emitMultiParityTracked ws rows choose terminal bounded seed units rhs zero []
+      (by simp) (by simp) (by simp)
+  exact ⟨m,p,last,sz,sem,g,t,facts,by simpa using cost⟩
 
 private theorem scanAgreement (v : Valuation) (i : Fin a) (j : Fin b) (s : Bool)
     (xs : List (SharedCoordinate a)) (ys : List (SharedCoordinate b))
