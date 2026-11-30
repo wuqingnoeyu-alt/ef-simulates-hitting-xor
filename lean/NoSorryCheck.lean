@@ -474,3 +474,16 @@ import HittingXor
 #print axioms HittingXor.ER.emitOriginalNames
 #print axioms HittingXor.ER.exclusionBudgetPolynomial
 #print axioms HittingXor.ER.exclusionArenaPolynomial
+#print axioms HittingXor.ER.stagePlanRowLength
+#print axioms HittingXor.ER.certificateMainArenaPolynomial
+#print axioms HittingXor.ER.certificateMainCostPolynomial
+#print axioms HittingXor.ER.CompactEmission.recordsRoundTrip
+#print axioms HittingXor.ER.CompactEmission.replayRecords
+#print axioms HittingXor.ER.nameBitsRoundTrip
+#print axioms HittingXor.ER.dictionaryRoundTrip
+#print axioms HittingXor.ER.namedOccurrencesInSource
+#print axioms HittingXor.ER.sourceDimensions
+#print axioms HittingXor.ER.sourceDictionaryBound
+#print axioms HittingXor.ER.replaySparseRoundTrip
+#print axioms HittingXor.ER.affineSparsePolynomialRefutation
+#print axioms HittingXor.ER.billionNameBits

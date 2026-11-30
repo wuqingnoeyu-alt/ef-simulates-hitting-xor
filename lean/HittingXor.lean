@@ -75,3 +75,6 @@ import HittingXor.CertificateProof
 import HittingXor.ActiveCoordinates
 import HittingXor.RankedProof
 import HittingXor.ExclusionBounds
+import HittingXor.MainBudgetBounds
+import HittingXor.ProofStream
+import HittingXor.SparsePolynomial

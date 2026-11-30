@@ -33,3 +33,10 @@ The compiler uses unsigned width W = n + ceil(log2(m+1)) + 2, where m is the num
 ## Tests
 
 `node compiler/verify_drat.mjs --local` exercises the fixture generator, determinism and malformed certificates without requiring the independent checkers. Run `bash compiler/verify_drat.sh` for the independent suite, with `DRAT_TRIM` and `CAKE_LPR` pointing at executables (or on PATH). Set `BENCHMARK_JSON` to write the per-case results. For lower-level instrumentation on a small instance, add `--debug-rup` to the compiler CLI.
+
+
+## Lean v0.3 size encoding
+
+The formal theorem uses an internal sparse Boolean stream, separate from the DIMACS/JSON and DRAT files above. A natural number is a unary tag for its **binary bit width**, then that many binary digits least-significant first. Every list uses a `1` marker before each element and a `0` terminator. The input contains the raw variable-arena bound, the nested CNF lists with signed literals, and nested flat/row lists with an RHS bit and the list of true coefficient positions.
+
+The output contains the original bound and ordered live-name dictionary, the compact arena bound, and the compact proof operations. Original names are recovered by dictionary lookup; extension name `i` is mapped to `originalBound + (i - dictionary.length)`. The compact operation opcodes are `00` (weakening from a clause reference to a serialized clause), `01` (resolution from two clause references and a signed pivot), `10` (fresh AND gate), and `11` (fresh truth unit). Indices in those operations refer to compact names and the newest-first clause context, not numeric raw IDs. Lean proves round-trip replay for the packages it constructs and bounds their complete bit length. See [FORMALIZATION.md](FORMALIZATION.md).
