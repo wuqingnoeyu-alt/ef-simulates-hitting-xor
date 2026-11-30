@@ -38,6 +38,13 @@ def Circuit.output : Circuit n k -> Cnf -> Cnf
   | .stop, f => f
   | @Circuit.gate n _ a b _ _ rest, f => rest.output (ext n a b ++ f)
 
+theorem Circuit.outputMonotone (p : Circuit n m) (sub : ∀ c ∈ f, c ∈ g) :
+    ∀ c ∈ p.output f, c ∈ p.output g := by
+  induction p generalizing f g with
+  | stop => exact sub
+  | gate a b ha hb rest ih =>
+    exact ih (fun c hc => List.mem_append.mpr ((List.mem_append.mp hc).imp_right (sub c)))
+
 theorem Circuit.keep (p : Circuit n k) (f : Cnf) :
     forall c, c ∈ f -> c ∈ p.output f := by
   induction p generalizing f with

@@ -21,6 +21,7 @@ theorem Circuit.emitEvaluatedUnits (p : Circuit n k) (hf : Bounded n f)
     (outputs : List (Fin k))
     (known : ∀ j ∈ outputs, p.available (fun i => decide (i ∈ seeds)) j.val = true) :
     ∃ g, ∃ e : Emission f g, Bounded k g ∧
+      (∀ c ∈ p.output f, c ∈ g) ∧
       (∀ j ∈ outputs, [(j.val,p.evaluate v j.val)] ∈ g) ∧
       e.cost ≤ 8*(k-n)+7*seeds.length := by
   let us := seeds.map fun j => (j,v j)
@@ -41,7 +42,7 @@ theorem Circuit.emitEvaluatedUnits (p : Circuit n k) (hf : Bounded n f)
   obtain ⟨h,t,hv,tc⟩ := proof.trail.replayUnits
   obtain ⟨g,r,bg,rc,keep⟩ := t.keepArena (p.outputBound hf)
   let tail : Emission (p.output f) g := .batch r .nil
-  refine ⟨g,(p.emit hf).append tail,bg,?_,?_⟩
+  refine ⟨g,(p.emit hf).append tail,bg,tail.keep,?_,?_⟩
   · intro j hj
     have jj := (haveOut j.val (known j hj)).resolve_left (by simp)
     exact keep _ (hv _ jj) (by simp [j.isLt])
@@ -219,7 +220,7 @@ theorem emitRootCountUnits (cert : Affine.Certificate n f) (truth zero : Fin bas
     dsimp only
     split <;> simp [known,seeds]
   have key := countFromHitsKnown width zero hits known (by simp [known,seeds]) hitKnown
-  obtain ⟨g,e,range,units,cost⟩ :=
+  obtain ⟨g,e,range,_,units,cost⟩ :=
     a.circuit.emitEvaluatedUnits hf v seeds
       (fun j hj => (mem j hj).elim (fun e => e ▸ truth.isLt) (fun e => e ▸ zero.isLt))
       (fun j hj => by rcases mem j hj with rfl | rfl
