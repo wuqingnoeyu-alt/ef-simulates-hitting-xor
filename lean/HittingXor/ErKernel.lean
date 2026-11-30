@@ -81,15 +81,15 @@ private theorem gateModel {ρ : Valuation} {f : Cnf} {v : Nat} {a b : Lit}
     rcases he with rfl | rfl | rfl
     · by_cases h1 : holds ρ a
       · by_cases h2 : holds ρ b
-        · exact ⟨(v,true), by simp, by simp [holds, yy, h1, h2]⟩
+        · exact ⟨(v,true), by simp, yy.trans (if_pos ⟨h1,h2⟩)⟩
         · exact ⟨flip b, by simp, flipValid (fun hh => h2 (eqB.mp hh))⟩
       · exact ⟨flip a, by simp, flipValid (fun hh => h1 (eqA.mp hh))⟩
     · by_cases h1 : holds ρ a
       · exact ⟨a, by simp, eqA.mpr h1⟩
-      · exact ⟨(v,false), by simp, by simp [holds, yy, h1]⟩
+      · exact ⟨(v,false), by simp, yy.trans (if_neg (fun hh => h1 hh.1))⟩
     · by_cases h2 : holds ρ b
       · exact ⟨b, by simp, eqB.mpr h2⟩
-      · exact ⟨(v,false), by simp, by simp [holds, yy, h2]⟩
+      · exact ⟨(v,false), by simp, yy.trans (if_neg (fun hh => h2 hh.2))⟩
   · exact preserve h hf c ho
 
 theorem sound {f : Cnf} (r : Refutation f) : ∀ ρ, ¬ model ρ f := by

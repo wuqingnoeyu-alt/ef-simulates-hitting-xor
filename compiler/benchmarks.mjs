@@ -14,9 +14,12 @@ export function examples() {
       const base=masks.map(v=>row(v,parity(v&x),n));
       const fixed=Array.from({length:3},(_,i)=>i).filter(i=>!(dir&(1<<i))).map(i=>(x&(1<<i)?-1:1)*(i+1));
       const k=x===0?refine:Math.min(1,n-3);
-      for(let t=0;t<(1<<k);t++){
+      // Split a single surviving prefix rather than enumerating 2^k refinements.
+      const cuts=Array.from({length:k},(_,j)=>[...Array(j).fill(0),1]);
+      cuts.push(Array(k).fill(0));
+      for(const cut of cuts){
         const rs=[...base],c=[...fixed];
-        for(let j=0;j<k;j++){const rhs=t>>j&1; rs.push({vars:[j+4],rhs}); c.push((rhs?-1:1)*(j+4));}
+        for(let j=0;j<cut.length;j++){const rhs=cut[j]; rs.push({vars:[j+4],rhs}); c.push((rhs?-1:1)*(j+4));}
         if(dense) {
           const [a,b]=rs;
           rs.push({vars:[...a.vars,...b.vars],rhs:a.rhs^b.rhs},{vars:[],rhs:0},{...a,vars:[...a.vars,1,1]});

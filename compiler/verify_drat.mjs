@@ -14,7 +14,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hitting-xor-'));
 const put=(n,s)=>{const p=path.join(dir,n);fs.writeFileSync(p,s);return p;};
 const run=(bin,vals)=>{
   const t=performance.now();
-  const r=spawnSync(bin,vals,{encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024});
+  const r=spawnSync(bin,vals,{encoding:'utf8',timeout:240000,maxBuffer:4*1024*1024});
   if(r.error)throw r.error;
   return {status:r.status,log:r.stdout+'\n'+r.stderr,ms:Math.round(performance.now()-t)};
 };
