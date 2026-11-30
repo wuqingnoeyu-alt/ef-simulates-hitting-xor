@@ -14,13 +14,17 @@ jobs:
       - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64
         with:
           lake-package-directory: lean
+          auto-config: 'false'
+          use-mathlib-cache: 'false'
           use-github-cache: 'false'
       - name: Audit declared theorem dependencies
         working-directory: lean
         shell: bash
         run: |
+          lake update
+          lake build
           lake env lean NoSorryCheck.lean | tee axioms.txt
-          test "$(grep -c 'axioms\|any axioms' axioms.txt)" -eq 5
+          test "$(grep -c 'axioms\|any axioms' axioms.txt)" -eq 6
           python3 - <<'PY'
           import re
           from pathlib import Path
