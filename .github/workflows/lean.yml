@@ -11,20 +11,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64
-        with:
-          lake-package-directory: lean
-          auto-config: 'false'
-          use-mathlib-cache: 'false'
-          use-github-cache: 'false'
-      - name: Audit declared theorem dependencies
+      - name: Install the pinned official Lean release
+        shell: bash
+        run: |
+          TOOLCHAIN="$(sed 's/^leanprover\/lean4://' lean/lean-toolchain)"
+          FILE="lean-${TOOLCHAIN#v}-linux.tar.zst"
+          curl -fLsS "https://releases.lean-lang.org/lean4/$TOOLCHAIN/$FILE" -o "$RUNNER_TEMP/$FILE"
+          tar --zstd -xf "$RUNNER_TEMP/$FILE" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-${TOOLCHAIN#v}-linux/bin" >> "$GITHUB_PATH"
+      - name: Build and audit theorem dependencies
         working-directory: lean
         shell: bash
         run: |
           lake update
           lake build
           lake env lean NoSorryCheck.lean | tee axioms.txt
-          test "$(grep -c 'axioms\|any axioms' axioms.txt)" -eq 6
+          test "$(grep -c 'axioms' axioms.txt)" -eq 6
           python3 - <<'PY'
           import re
           from pathlib import Path
