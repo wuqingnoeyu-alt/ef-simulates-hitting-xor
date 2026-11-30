@@ -26,3 +26,4 @@ import HittingXor.CommutativityGates
 
 import HittingXor.AffineNormalization
 import HittingXor.GuardedWitness
+import HittingXor.ParityGates

@@ -63,3 +63,10 @@ import HittingXor
 #print axioms HittingXor.ER.guardedXorZero
 #print axioms HittingXor.ER.propagateWitnessZero
 #print axioms HittingXor.ER.closeWitnessConflict
+
+#print axioms HittingXor.ER.parityColumnBits
+#print axioms HittingXor.ER.parityColumnAdvance
+#print axioms HittingXor.ER.paritySeed
+#print axioms HittingXor.ER.emitParityRelation
+#print axioms HittingXor.ER.parityScanCoeffs
+#print axioms HittingXor.ER.emitAffinePair
