@@ -18,3 +18,6 @@ import HittingXor.GatePropagation
 import HittingXor.CircuitCut
 import HittingXor.CircuitWiring
 import HittingXor.AdderGates
+
+import HittingXor.StateClauses
+import HittingXor.ComparatorGates

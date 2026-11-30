@@ -35,6 +35,54 @@ private theorem Cut.branch (xs : List Nat) (prior : List Nat) (h : Covered prior
     obtain ⟨tn,hn⟩ := branch false
     exact ⟨.split j tp tn, hp, hn⟩
 
+theorem Cut.withinIncrease (p : Cut f c) (h : p.within d b) (le : b ≤ b') :
+    p.within d b' := by
+  induction p generalizing d with
+  | leaf t r => exact Nat.le_trans h le
+  | split v hi lo ih il =>
+    cases d with
+    | zero => exact h
+    | succ d => exact ⟨ih h.1,il h.2⟩
+
+
+/-- Either the goal is made true by a propagated gate, or a previously
+    derived premise is made false. Both close a local branch syntactically. -/
+def Circuit.closesLocal (p : Circuit n k) (f : Cnf) (known : Nat -> Bool)
+    (v : Valuation) (target : Clause) (w : Nat) : Prop :=
+  (∃ i, n ≤ i ∧ p.available known i = true ∧ (i,p.evaluate v i) ∈ target) ∨
+  (∃ q, q ∈ f ∧ q.length ≤ w ∧
+    forall l, l ∈ q -> p.available known l.1 = true ∧ p.evaluate v l.1 = (!l.2))
+
+/-- Compile a guarded local transition from its truth-table fact and
+    earlier short clauses. The input cut depth is explicit, not word width. -/
+theorem Circuit.emitLocalFrom (p : Circuit n k) (xs : List Nat)
+    (input : forall j, j ∈ xs -> j < n)
+    (rows : forall v : Valuation, p.closesLocal f (fun j => xs.contains j) v c w) :
+    ∃ g, ∃ t : Trace (p.output f) g, c ∈ g ∧
+      t.cost + 2 ≤ (7*(k-n)+3*w+12) * 2^xs.length := by
+  have build (d : Clause) (inc : forall l, l ∈ c -> l ∈ d) (cov : Covered xs d) :
+      ∃ leaf : Cut (p.output f) d, leaf.within 0 (7*(k-n)+3*w+10) := by
+    let v : Valuation := fun j => !d.contains (j,true)
+    let known : Nat -> Bool := fun j => xs.contains j
+    have forced (j : Nat) (hj : known j = true) : flip (j,v j) ∈ d := by
+      have hm : j ∈ xs := by simpa [known] using hj
+      change (j, !v j) ∈ d
+      by_cases ht : (j,true) ∈ d
+      · have he : (!v j) = true := by simp [v,ht]
+        rwa [he]
+      · have he : (!v j) = false := by simp [v,ht]
+        rw [he]
+        exact (cov j hm).resolve_left ht
+    have bd (j : Nat) (hj : known j = true) := input j (by simpa [known] using hj)
+    rcases rows v with ⟨i,hi,ok,hd⟩ | ⟨q,hq,hw,hfalse⟩
+    · obtain ⟨t,ht⟩ := p.conflictLeaf (d := 0) v known forced bd hi ok (inc _ hd)
+      exact ⟨t,t.withinIncrease ht (by omega)⟩
+    · obtain ⟨t,ht⟩ := p.premiseLeaf (d := 0) v known forced bd (p.keep f q hq) hw hfalse
+      exact ⟨t,t.withinIncrease ht (by omega)⟩
+  obtain ⟨cut,hc⟩ := Cut.branch xs [] (by simp [Covered]) (by simpa using build)
+  simpa only [Nat.add_assoc] using cut.build xs.length (7*(k-n)+3*w+10) hc
+
+
 /-- Prove a local implication by splitting only on its explicit external inputs.
     Each leaf chooses an assignment consistent with the negated clause literals
     on the split inputs, then constructs its gate reasons by propagation.
@@ -46,25 +94,7 @@ theorem Circuit.emitLocal (p : Circuit n k) (xs : List Nat)
         (i,p.evaluate v i) ∈ c) :
     ∃ g, ∃ t : Trace (p.output f) g, c ∈ g ∧
       t.cost + 2 ≤ (7*(k-n)+12) * 2^xs.length := by
-  have build (d : Clause) (inc : forall l, l ∈ c -> l ∈ d) (cov : Covered xs d) :
-      ∃ leaf : Cut (p.output f) d, leaf.within 0 (7*(k-n)+10) := by
-    let v : Valuation := fun j => !d.contains (j,true)
-    obtain ⟨i, hi, ok, hd⟩ := denied v
-    apply p.conflictLeaf v (fun j => xs.contains j) (i := i) ?_ ?_ hi ok (inc _ hd)
-    · intro j hj
-      have hm : j ∈ xs := by simpa using hj
-      change (j, !v j) ∈ d
-      by_cases ht : (j,true) ∈ d
-      · have he : (!v j) = true := by simp [v,ht]
-        rwa [he]
-      · have he : (!v j) = false := by simp [v,ht]
-        rw [he]
-        exact (cov j hm).resolve_left ht
-    · intro j hj
-      exact input j (by simpa using hj)
-  obtain ⟨cut, hc⟩ := Cut.branch xs [] (by simp [Covered]) (by simpa using build)
-  have hs := cut.build xs.length (7*(k-n)+10) hc
-  simpa only [Nat.add_assoc] using hs
+  simpa using p.emitLocalFrom (f := f) (w := 0) xs input (fun v => Or.inl (denied v))
 
 private def doubleInputXor : Circuit 1 4 :=
   .gate (0,true) (0,false) (by decide) (by decide) <|

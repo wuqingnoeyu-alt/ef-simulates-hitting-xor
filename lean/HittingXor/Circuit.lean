@@ -104,4 +104,20 @@ theorem Circuit.emitCost (p : Circuit n k) (hf : Bounded n f) :
     simp only [emit,Emission.cost]
     omega
 
+/-- If arena already contains both this circuit's original definitions and
+    a larger derivation context, the same gates need not be appended again. -/
+theorem Circuit.outputSub (p : Circuit n k) (gateBase data arena : Cnf)
+    (gates : forall c, c ∈ p.output gateBase -> c ∈ arena)
+    (dataIn : forall c, c ∈ data -> c ∈ arena) :
+    forall c, c ∈ p.output data -> c ∈ arena := by
+  induction p generalizing gateBase data with
+  | stop => exact dataIn
+  | @gate n k a b ha hb rest ih =>
+    apply ih (ext n a b ++ gateBase) (ext n a b ++ data) gates
+    intro c hc
+    rcases List.mem_append.mp hc with he | hd
+    · exact gates c (rest.keep _ c (List.mem_append.mpr (Or.inl he)))
+    · exact dataIn c hd
+
+
 end HittingXor.ER

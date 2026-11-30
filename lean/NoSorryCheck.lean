@@ -41,3 +41,13 @@ import HittingXor
 #print axioms HittingXor.ER.fullAdderRow
 #print axioms HittingXor.ER.Circuit.outputThen
 #print axioms HittingXor.ER.Circuit.emitCost
+#print axioms HittingXor.ER.Circuit.premiseLeaf
+#print axioms HittingXor.ER.Circuit.emitLocalFrom
+#print axioms HittingXor.ER.Circuit.stateTransition
+#print axioms HittingXor.ER.Circuit.stateColumn
+#print axioms HittingXor.ER.boolRowsLength
+#print axioms HittingXor.ER.boolRowsComplete
+#print axioms HittingXor.ER.Trace.rebase
+#print axioms HittingXor.ER.compareColumnBit
+#print axioms HittingXor.ER.compareEqualFromEarlier
+#print axioms HittingXor.ER.compareReflexiveRun

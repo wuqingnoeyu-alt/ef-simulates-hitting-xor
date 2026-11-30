@@ -14,13 +14,14 @@ This branch advances the Lean proof of the uniform Extended Resolution simulatio
 | Syntactic steps | `ER.rupResolution`, `rupEmpty`, `Cut.build`, `GateEvaluations.linearBudget`: explicit unit reasons and bounded local cuts compile to ordinary resolution and weakening. | Bounds are in supplied witness size and cut depth, not yet in the original affine certificate size. |
 | Circuit instantiation | Topological AND allocation enforces freshness; arbitrary rewiring preserves the evaluated outputs, propagatability and exact fresh gate count. | This is a generic circuit operation; it does not yet build all affine and word circuits from the input certificate. |
 | Actual local clauses | `Circuit.emitLocal` creates bounded cuts from gate definitions and a finite truth-table fact; `emitWiredRow` transports one such implication to actual wires. A two-leaf XOR cancellation and every input row of a full-adder column emit pure resolution traces. | No supplied unit reasons are used in these examples. Cuts may only be charged as polynomial once the number of split inputs is bounded. |
+| State transitions | A column derives every forbidden next-state row by finite local cuts, using earlier clauses as premises. A concrete unsigned self-comparison run of width `L` allocates exactly `6L` gates and uses at most `454L` resolution and weakening steps. | No earlier-state proofs are copied. The bound is on steps, not a global encoded length; this concrete run is reflexivity, not the bounded-addition or regrouping machine. |
 | Proof assembly | `ER.refuteOverfull`, `propagateFull`, `closeCover`, `finishEmission`: compose explicit local clauses and gate extensions with linear costs and a real `ER.Refutation`. | The local clauses must already have been emitted. They are not hypotheses added to the standard certificate. |
 
 The proof of the RUP bridge retains literals already in the target and resolves away blockers justified by earlier forced units. A reason with (k) blockers costs at most (3k+1) added clauses. A depth-(d) cut with leaf budget (B) costs at most ((B+2)2^d-2) in this step metric. A chain ending in a checked leaf does not unfold the two-branch search tree. These bounds are kernel-checked and explicitly do not count an unrestricted cut as polynomial.
 
 ## Remaining obligations for the release
 
-1. Use the verified local gate emitter to compile the arbitrary affine parity witnesses, and compose the full-adder, comparator and reachability clauses into the required word-identity families. Connect these to the selected-prefix substitutions.
+1. Use the verified local gate emitter to compile the arbitrary affine parity witnesses, and instantiate the local state-transition emitter on the combined full-adder and comparison networks for bounded addition, saturation, and regrouping. Connect these to the selected-prefix substitutions.
 2. From the standard certificate alone, construct the whole `ER.Emission`. In particular, neither the local count identities nor their clausal derivations may be new hypotheses of the final theorem.
 3. Charge extensions, clause lengths and variable identifiers to the encoded original input, and prove a fixed explicit polynomial bound for the resulting refutation. Only then align the final paper and mark v0.3 released.
 
@@ -34,4 +35,4 @@ lake build
 lake env lean NoSorryCheck.lean
 ```
 
-The audit covers 40 named declarations and allows only `propext`, `Classical.choice`, and `Quot.sound`. The compiled examples exercise a two-variable parity flat, contradictory affine rows, symbolic restriction, and a checked empty-clause proof from a unit trail. The unchanged [v0.2 verification report](verification.md) describes the independent DRAT/LRAT sample results, which are not a substitute for the general formalization.
+The audit covers 50 named declarations and allows only `propext`, `Classical.choice`, and `Quot.sound`. The compiled examples exercise a two-variable parity flat, contradictory affine rows, symbolic restriction, and a checked empty-clause proof from a unit trail. The unchanged [v0.2 verification report](verification.md) describes the independent DRAT/LRAT sample results, which are not a substitute for the general formalization.

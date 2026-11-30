@@ -176,4 +176,33 @@ theorem Circuit.conflictLeaf (p : Circuit n k) (v : Valuation) (known : Nat -> B
   change out.trail.work + 3*r.val.blockers.length + 1 ≤ _
   omega
 
+/-- Close a branch using an earlier clause, justified by the actual gate
+    reasons from this branch. This permits a state proof to cite its
+    previously derived invariant rather than copy its derivation. -/
+theorem Circuit.premiseLeaf (p : Circuit n k) (v : Valuation) (known : Nat -> Bool)
+    (h : forall i, known i = true -> flip (i,v i) ∈ c)
+    (bounded : forall i, known i = true -> i < n)
+    (src : q ∈ p.output f) (hq : q.length ≤ w)
+    (falseOn : forall l, l ∈ q -> p.available known l.1 = true ∧
+      p.evaluate v l.1 = (!l.2)) :
+    ∃ leaf : Cut (p.output f) c, leaf.within d (7*(k-n) + 3*w + 1) := by
+  obtain ⟨us,out,sz,forced,_,_⟩ := p.propagate v known
+    (GateEvaluations.empty (f := f) (target := c))
+    (fun i hk => Or.inl (h i hk)) (by
+      intro j hj hk
+      have hlt := bounded j hk
+      omega)
+  let r : Reason (p.output f) c us [] := ⟨q, src, by
+    intro l hl
+    obtain ⟨ok,eq⟩ := falseOn l hl
+    have hp := forced l.1 ok
+    rw [eq] at hp
+    simpa [forcedOn,flip,flipFlip] using hp⟩
+  refine ⟨.leaf out.trail r, ?_⟩
+  have hc := out.linearBudget
+  simp only [List.length_nil, Nat.zero_add] at sz
+  change out.trail.work + 3*q.length + 1 ≤ _
+  omega
+
+
 end HittingXor.ER
