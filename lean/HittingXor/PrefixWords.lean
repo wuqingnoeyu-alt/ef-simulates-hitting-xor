@@ -69,6 +69,71 @@ def buildWord (xs : List (Fin base × Fin base)) (carry : Fin base) :
 termination_by xs.length
 decreasing_by simp [ys]
 
+private theorem availableColumn (a b c : Fin base) (known : Nat → Bool)
+    (x : known a.val = true) (y : known b.val = true) (z : known c.val = true)
+    (i : Fin 14) (out : i = 12 ∨ i = 13) :
+    let q := posAdder.instantiate (wordColumnInputs a b c)
+    q.circuit.available known (q.outputWires i).val = true := by
+  dsimp only
+  apply posAdder.instantiateAvailable (wordColumnInputs a b c)
+    (known := fun _ => true)
+  · intro idx _
+    have j : idx.val = 0 ∨ idx.val = 1 ∨ idx.val = 2 := by have := idx.isLt; omega
+    rcases j with j | j | j <;> simp [wordColumnInputs,j,x,y,z]
+  · rcases out with rfl | rfl <;> decide
+
+private theorem wordAvailableThen (p : Circuit n m) (q : Circuit m k) (v : Nat → Bool) :
+    (p.thenDo q).available v = q.available (p.available v) := by
+  induction p generalizing v with
+  | stop => rfl
+  | gate _ _ _ _ _ ih => exact ih q _
+
+theorem buildWordKnown (xs : List (Fin base × Fin base)) (carry : Fin base) (known : Nat → Bool)
+    (seed : known carry.val = true)
+    (inputs : ∀ x ∈ xs, known x.1.val = true ∧ known x.2.val = true) :
+    let p := buildWord xs carry
+    (∀ w ∈ p.sum, base ≤ w.val ∧ p.circuit.available known w.val = true) ∧
+    p.circuit.available known p.carry.val = true := by
+  cases xs with
+  | nil => rw [buildWord]; exact ⟨by simp,seed⟩
+  | cons x xs =>
+    obtain ⟨a,b⟩ := x
+    rw [buildWord]
+    dsimp only
+    let w := wordColumnInputs a b carry
+    let q := posAdder.instantiate w
+    have up : base ≤ q.finish := by rw [wordColumnSize]; omega
+    let ys := xs.map (fun x => (wordUp up x.1,wordUp up x.2))
+    let r := buildWord ys (q.outputWires 13)
+    have grow : q.finish ≤ r.finish := by rw [r.size]; omega
+    obtain ⟨l,rh⟩ := inputs (a,b) (List.mem_cons_self ..)
+    have atSum : q.circuit.available known (q.outputWires 12).val = true :=
+      availableColumn a b carry known l rh seed 12 (.inl rfl)
+    have atCarry : q.circuit.available known (q.outputWires 13).val = true :=
+      availableColumn a b carry known l rh seed 13 (.inr rfl)
+    have tail (x : Fin q.finish × Fin q.finish) (hx : x ∈ ys) :
+        q.circuit.available known x.1.val = true ∧ q.circuit.available known x.2.val = true := by
+      obtain ⟨v,hv,rfl⟩ := List.mem_map.mp hx
+      obtain ⟨p,s⟩ := inputs v (List.mem_cons_of_mem _ hv)
+      exact ⟨(q.circuit.availableBelow _ v.1.isLt).trans p,
+        (q.circuit.availableBelow _ v.2.isLt).trans s⟩
+    have h := buildWordKnown ys (q.outputWires 13) (q.circuit.available known) atCarry tail
+    dsimp only at h
+    change (∀ w ∈ wordUp grow (q.outputWires 12)::r.sum,
+      base ≤ w.val ∧ (q.circuit.thenDo r.circuit).available known w.val = true) ∧
+      (q.circuit.thenDo r.circuit).available known r.carry.val = true
+    rw [wordAvailableThen]
+    refine ⟨?_,h.2⟩
+    intro out ho
+    rcases List.mem_cons.mp ho with rfl | rest
+    · exact ⟨posAdder.instantiateFreshOutput w 12 (by decide),
+        (r.circuit.availableBelow _ (q.outputWires 12).isLt).trans atSum⟩
+    · exact ⟨Nat.le_trans up (h.1 out rest).1,(h.1 out rest).2⟩
+termination_by xs.length
+decreasing_by
+  simp_wf
+  simp_all [ys]
+
 def readWord (v : Valuation) (ids : List (Fin n)) : List Bool :=
   ids.map (fun i => v i.val)
 
@@ -180,6 +245,11 @@ structure WidthWord (base width : Nat) where
   ids : List (Fin base)
   length : ids.length = width
 
+/-- Canonical count term: the same layout is consumed by both the boundary
+    proof and the deterministic count accumulator. -/
+def hitWord (width shift : Nat) (zero hit : Fin base) : WidthWord base width :=
+  ⟨weightedWord width shift zero hit,weightedWordLength width shift zero hit⟩
+
 def WidthWord.up (p : WidthWord base width) (h : base ≤ next) : WidthWord next width :=
   ⟨p.ids.map (wordUp h),by simp [p.length]⟩
 
@@ -195,11 +265,11 @@ theorem WidthWord.valueBelow (w : WidthWord n width) (p : Circuit n m) (le : n �
     exact p.evaluateBelow _ i.isLt
   simp [WidthWord.value,eq]
 
-private def paired (a b : WidthWord base width) : List (Fin base × Fin base) :=
+def pairWords (a b : WidthWord base width) : List (Fin base × Fin base) :=
   a.ids.zip b.ids
 
-@[simp] private theorem pairedSize (a b : WidthWord base width) :
-    (paired a b).length = width := by simp [paired,a.length,b.length]
+@[simp] theorem pairWordsSize (a b : WidthWord base width) :
+    (pairWords a b).length = width := by simp [pairWords,a.length,b.length]
 
 private theorem zipRead {α β γ : Type} (a : List α) (b : List β) (h : a.length = b.length)
     (v : α → γ) (w : β → γ) :
@@ -214,22 +284,22 @@ private theorem zipRead {α β γ : Type} (a : List α) (b : List β) (h : a.len
       obtain ⟨l,r⟩ := ih ys (by simpa using h)
       simp [List.zip_cons_cons,l,r]
 
-private theorem buildWordMod (a b : WidthWord base width) (zero : Fin base)
+theorem buildWordMod (a b : WidthWord base width) (zero : Fin base)
     (v : Valuation) (hz : v zero.val = false) :
-    let p := buildWord (paired a b) zero
+    let p := buildWord (pairWords a b) zero
     Word.value (readWord (p.circuit.evaluate v) p.sum) =
       (a.value v + b.value v) % 2^width := by
   dsimp only
-  let p := buildWord (paired a b) zero
-  have h := buildWordExact (paired a b) zero v
+  let p := buildWord (pairWords a b) zero
+  have h := buildWordExact (pairWords a b) zero v
   dsimp only at h
   obtain ⟨l,r⟩ := zipRead a.ids b.ids (a.length.trans b.length.symm)
     (fun i => v i.val) (fun i => v i.val)
-  have l' : ((paired a b).map (fun x => v x.1.val)) = readWord v a.ids := l
-  have r' : ((paired a b).map (fun x => v x.2.val)) = readWord v b.ids := r
-  simp only [l',r',pairedSize,hz] at h
+  have l' : ((pairWords a b).map (fun x => v x.1.val)) = readWord v a.ids := l
+  have r' : ((pairWords a b).map (fun x => v x.2.val)) = readWord v b.ids := r
+  simp only [l',r',pairWordsSize,hz] at h
   have len : (readWord (p.circuit.evaluate v) p.sum).length = width := by
-    simp only [readWord,List.length_map,p.count,pairedSize]
+    simp only [readWord,List.length_map,p.count,pairWordsSize]
   have bound := Word.valueBound (readWord (p.circuit.evaluate v) p.sum)
   rw [len] at bound
   have same := congrArg (fun n => n % 2^width) h
@@ -251,10 +321,10 @@ def accumulateWords (terms : List (WidthWord base width))
   match terms with
   | [] => ⟨base,.stop,start,by simp⟩
   | t::ts =>
-    let p := buildWord (paired start t) zero
-    have ep : p.finish = base + 11*width := p.size.trans (by rw [pairedSize])
+    let p := buildWord (pairWords start t) zero
+    have ep : p.finish = base + 11*width := p.size.trans (by rw [pairWordsSize])
     have up : base ≤ p.finish := by omega
-    let next : WidthWord p.finish width := ⟨p.sum,p.count.trans (pairedSize _ _)⟩
+    let next : WidthWord p.finish width := ⟨p.sum,p.count.trans (pairWordsSize _ _)⟩
     let newTerms := ts.map (fun w => w.up up)
     let a := accumulateWords newTerms next (wordUp up zero)
     ⟨a.finish,p.circuit.thenDo a.circuit,a.out,
@@ -278,10 +348,10 @@ theorem accumulateWordsValue (terms : List (WidthWord base width))
   | cons t ts =>
     rw [accumulateWords]
     dsimp only
-    let p := buildWord (paired start t) zero
-    have ep : p.finish = base + 11*width := p.size.trans (by rw [pairedSize])
+    let p := buildWord (pairWords start t) zero
+    have ep : p.finish = base + 11*width := p.size.trans (by rw [pairWordsSize])
     have up : base ≤ p.finish := by omega
-    let next : WidthWord p.finish width := ⟨p.sum,p.count.trans (pairedSize _ _)⟩
+    let next : WidthWord p.finish width := ⟨p.sum,p.count.trans (pairWordsSize _ _)⟩
     let newTerms := ts.map (fun w => w.up up)
     let pv := p.circuit.evaluate v
     let a := accumulateWords newTerms next (wordUp up zero)
@@ -311,7 +381,7 @@ decreasing_by simp [newTerms]
 def countFromHits (width : Nat) (zero : Fin base) (hits : List (Nat × Fin base)) :
     Accumulator base width hits.length :=
   let weighted : List (WidthWord base width) := hits.map (fun (s,h) =>
-    ⟨weightedWord width s zero h,weightedWordLength width s zero h⟩)
+    hitWord width s zero h)
   let init : WidthWord base width := ⟨List.replicate width zero,by simp⟩
   { accumulateWords weighted init zero with
     size := by rw [(accumulateWords weighted init zero).size]; simp [weighted] }

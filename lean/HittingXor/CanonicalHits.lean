@@ -7,23 +7,24 @@ private def up (h : n ≤ m) (x : Fin n) : Fin m :=
 
 /-- Allocate one output per specified flat, exactly once even when
     another flat or a later witness references the same original rows. -/
-theorem emitHitFamily (rs : Fin k → List (Fin n)) (truth : Fin n) (cap : Nat)
+theorem emitHitFamilyDefined (rs : Fin k → List (Fin n)) (truth : Fin n) (cap : Nat)
     (bound : ∀ i, (rs i).length ≤ cap) :
     ∃ m, ∃ p : Circuit n m, ∃ hits : Wiring k m,
       n ≤ m ∧ m ≤ n+k*cap ∧
       (∀ v i, p.evaluate v (hits i).val = (v truth.val && (rs i).all (fun w => !v w.val))) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
+        (∀ i, RowAndDefined g truth.val ((rs i).map Fin.val) (hits i).val) ∧
         (∀ i l, l ∈ rs i → [((hits i).val,false),(l.val,false)] ∈ g) ∧
         t.cost ≤ k*(cap*(cap+1)) := by
   induction k generalizing n f with
   | zero =>
     exact ⟨n,.stop,Fin.elim0,by omega,by omega,fun _ i => i.elim0,_,
-      .nil,fun i => i.elim0,by simp [Trace.cost]⟩
+      .nil,fun i => i.elim0,fun i => i.elim0,by simp [Trace.cost]⟩
   | succ k ih =>
-    obtain ⟨m1,p,hit,sz,ev,g,t,pr,tc⟩ := emitRowAnd (f := f) (rs 0) truth
+    obtain ⟨m1,p,hit,sz,ev,g,t,pDef,pr,tc⟩ := emitRowAndDefined (f := f) (rs 0) truth
     have pLe : n ≤ m1 := by omega
     let rest : Fin k → List (Fin m1) := fun i => (rs i.succ).map (up pLe)
-    obtain ⟨m,q,tail,le,sz',ev',h,u,pr',uc⟩ := ih rest (up pLe truth)
+    obtain ⟨m,q,tail,le,sz',ev',h,u,qDef,pr',uc⟩ := ih rest (up pLe truth)
       (fun i => by simpa [rest] using bound i.succ)
     let hits : Wiring (k+1) m := Fin.cases (up le hit) tail
     let defs := q.output (p.output f)
@@ -31,7 +32,7 @@ theorem emitHitFamily (rs : Fin k → List (Fin n)) (truth : Fin n) (cap : Nat)
     have eq : seq.output f = defs := p.outputThen q f
     obtain ⟨stem,s,inc,sc⟩ := t.rebase defs (q.keep _)
     obtain ⟨out,z,keep,zc⟩ := u.rebase stem (q.outputSub _ _ _ s.keep inc)
-    refine ⟨m,seq,hits,by omega,?_,?_,out,eq.symm ▸ s.thenDo z,?_,?_⟩
+    refine ⟨m,seq,hits,by omega,?_,?_,out,eq.symm ▸ s.thenDo z,?_,?_,?_⟩
     · have := bound 0
       rw [Nat.add_mul,Nat.one_mul]
       omega
@@ -52,6 +53,11 @@ theorem emitHitFamily (rs : Fin k → List (Fin n)) (truth : Fin n) (cap : Nat)
         rw [e]
     · intro i
       refine Fin.cases ?_ (fun j => ?_) i
+      · exact pDef.mono (fun c hc => z.keep _ (inc _ hc))
+      · have hh := (qDef j).mono keep
+        simpa [hits,rest,up,List.map_map,Function.comp_def] using hh
+    · intro i
+      refine Fin.cases ?_ (fun j => ?_) i
       · intro l hl
         exact z.keep _ (inc _ (pr l hl))
       · intro l hl
@@ -65,6 +71,19 @@ theorem emitHitFamily (rs : Fin k → List (Fin n)) (truth : Fin n) (cap : Nat)
       have cap0 := bound 0
       have ht := Nat.mul_le_mul cap0 (Nat.add_le_add_right cap0 1)
       omega
+
+/-- Allocate one output per specified flat, exactly once even when
+    another flat or a later witness references the same original rows. -/
+theorem emitHitFamily (rs : Fin k → List (Fin n)) (truth : Fin n) (cap : Nat)
+    (bound : ∀ i, (rs i).length ≤ cap) :
+    ∃ m, ∃ p : Circuit n m, ∃ hits : Wiring k m,
+      n ≤ m ∧ m ≤ n+k*cap ∧
+      (∀ v i, p.evaluate v (hits i).val = (v truth.val && (rs i).all (fun w => !v w.val))) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        (∀ i l, l ∈ rs i → [((hits i).val,false),(l.val,false)] ∈ g) ∧
+        t.cost ≤ k*(cap*(cap+1)) := by
+  obtain ⟨m,p,hits,lo,hi,ev,g,t,_,proof,cost⟩ := emitHitFamilyDefined (f := f) rs truth cap bound
+  exact ⟨m,p,hits,lo,hi,ev,g,t,proof,cost⟩
 
 def addressedFlat (rows : Fin r → Affine.Equation) (indices : List (Fin r)) : Affine.System :=
   indices.map rows

@@ -45,3 +45,5 @@ import HittingXor.PrefixStages
 import HittingXor.PrefixCountGates
 import HittingXor.ProjectionLinks
 import HittingXor.LeafCover
+import HittingXor.TermWordGates
+import HittingXor.RegroupWiring
