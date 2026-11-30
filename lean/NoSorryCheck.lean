@@ -81,3 +81,8 @@ import HittingXor
 #print axioms HittingXor.ER.propagateLinkedRows
 #print axioms HittingXor.ER.closeLinkedConflict
 #print axioms HittingXor.ER.closeLinkedEntailment
+
+#print axioms HittingXor.ER.parityColumnUnit
+#print axioms HittingXor.ER.emitParityConstant
+#print axioms HittingXor.ER.zeroSumCoordinates
+#print axioms HittingXor.ER.emitContradictoryAffinePair

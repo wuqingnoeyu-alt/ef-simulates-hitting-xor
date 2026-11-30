@@ -168,6 +168,62 @@ theorem paritySeed (seed : Fin 3 → Nat) (rhs : Fin 3 → Bool)
       simpa [cs,boolRowsLength] using List.length_filter_le (fun r => !xorState r) (boolRows 3)
     omega
 
+/-- Emit an actual unit for a zero-mask lane. A false local branch
+    is discharged by the previous lane unit or by the column gates. -/
+theorem parityColumnUnit (old : Wiring 3 base) (input : Fin base) (a b : Bool)
+    (i : Fin 3) (s : Bool) (mask : parityMask a b i = false)
+    (prior : [((old i).val,s)] ∈ f) :
+    let q := parityInstance old input a b
+    ∃ g, ∃ t : Trace (q.circuit.output f) g,
+      [((nextParity q i).val,s)] ∈ g ∧ t.cost ≤ 1920 := by
+  dsimp only
+  let q := parityInstance old input a b
+  let xs := [(old 0).val,(old 1).val,(old 2).val,input.val]
+  let kn := fun j => xs.contains j
+  have bounded (j : Nat) (hj : j ∈ xs) : j < base := by
+    simp only [xs,List.mem_cons,List.not_mem_nil,or_false] at hj
+    rcases hj with rfl | rfl | rfl | rfl
+    · exact (old 0).isLt
+    · exact (old 1).isLt
+    · exact (old 2).isLt
+    · exact input.isLt
+  have oldMem : (old i).val ∈ xs := by
+    rcases fin3 i with rfl | rfl | rfl <;> simp [xs]
+  have transfer : KnownTransfer (columnWires old input) (fun _ => true) kn := by
+    intro j _
+    rcases fin4 j with rfl | rfl | rfl | rfl <;>
+      simp [kn,xs,columnWires,show ¬(3 : Fin 4).val < 3 by decide]
+  let wire := (nextParity q i).val
+  have avail : q.circuit.available kn wire = true := by
+    apply (parityColumn a b).instantiateAvailable _ transfer
+    rcases fin3 i with rfl | rfl | rfl <;> cases a <;> cases b <;> decide
+  have fresh : base ≤ wire := by
+    apply (parityColumn a b).instantiateFreshOutput
+    rcases fin3 i with rfl | rfl | rfl <;> decide
+  have table (v : Valuation) : q.circuit.closesLocal f kn v [(wire,s)] 1 := by
+    by_cases h : v (old i).val = s
+    · have he : q.circuit.evaluate v wire = s := by
+        change (parityInstance old input a b).circuit.evaluate v
+          (nextParity (parityInstance old input a b) i).val = s
+        rw [parityInstanceBits,mask,h]
+        cases s <;> rfl
+      exact Or.inl ⟨wire,fresh,avail,by simp [he]⟩
+    · have hb : v (old i).val = !s := by
+        generalize v (old i).val = x at h ⊢
+        cases x <;> cases s <;> simp_all
+      refine Or.inr ⟨[((old i).val,s)],prior,by simp,?_⟩
+      intro l hm
+      obtain rfl := List.mem_singleton.mp hm
+      change q.circuit.available kn (old i).val = true ∧
+        q.circuit.evaluate v (old i).val = !s
+      rw [q.circuit.availableBelow _ (old i).isLt,q.circuit.evaluateBelow _ (old i).isLt]
+      simp [kn,oldMem,hb]
+  obtain ⟨g,t,h,sz⟩ := q.circuit.emitLocalFrom xs bounded table
+  have e := (parityColumn a b).instantiateSize (columnWires old input)
+  have gap : q.finish-base = 15 := by change q.finish+4 = base+19 at e; omega
+  simp only [xs,List.length_cons,List.length_nil,gap] at sz
+  exact ⟨g,t,h,by omega⟩
+
 /-- Coordinate ID and membership of that coordinate in each of the two rows. -/
 abbrev ParityCoordinate := Nat × Bool × Bool
 
@@ -192,16 +248,21 @@ set_option maxHeartbeats 900000 in
 /-- Generate all the XOR relation clauses for two explicitly wired parity
     rows and their coefficient-wise sum, with linear gate and trace bounds.
     Only the relation for the initial constants is needed. -/
-theorem emitParityRelation (xs : List ParityCoordinate)
+private theorem emitParityCore (xs : List ParityCoordinate)
     (inputBound : ∀ x ∈ xs, x.1 < base)
-    (seed : Wiring 3 base) (initial : XorIn f (fun i => (seed i).val)) :
+    (seed : Wiring 3 base) (initial : XorIn f (fun i => (seed i).val))
+    (lane : Fin 3) (bit track : Bool)
+    (seedUnit : track = true → [((seed lane).val,bit)] ∈ f)
+    (zero : track = true → ∀ x ∈ xs, parityMask x.2.1 x.2.2 lane = false) :
     ∃ finish, ∃ p : Circuit base finish, ∃ last : Wiring 3 finish,
       finish = base + 15*xs.length ∧
       (∀ v i, p.evaluate v (last i).val = parityScan v i (v (seed i).val) xs) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
-        XorIn g (fun i => (last i).val) ∧ t.cost ≤ 16128*xs.length := by
+        XorIn g (fun i => (last i).val) ∧
+        (track = true → [((last lane).val,bit)] ∈ g) ∧
+        t.cost ≤ (16128+(if track then 1920 else 0))*xs.length := by
   induction xs generalizing base f with
-  | nil => exact ⟨base,.stop,seed,by simp,by intros; rfl,f,.nil,initial,by simp [Trace.cost]⟩
+  | nil => exact ⟨base,.stop,seed,by simp,by intros; rfl,f,.nil,initial,seedUnit,by simp [Trace.cost]⟩
   | cons x xs ih =>
     obtain ⟨id,a,b⟩ := x
     let input : Fin base := ⟨id, inputBound _ (List.mem_cons_self ..)⟩
@@ -210,11 +271,28 @@ theorem emitParityRelation (xs : List ParityCoordinate)
       have h := (parityColumn a b).instantiateSize (columnWires seed input)
       change q.finish+4 = base+19 at h
       omega
-    obtain ⟨mid,t,ht,hcost⟩ := parityColumnAdvance seed input a b initial
+    obtain ⟨stem,t0,ht0,hc0⟩ := parityColumnAdvance seed input a b initial
+    have extend : ∃ mid, ∃ tr : Trace (q.circuit.output f) mid,
+        XorIn mid (fun i => (nextParity q i).val) ∧
+        (track = true → [((nextParity q lane).val,bit)] ∈ mid) ∧
+        tr.cost ≤ 16128+(if track then 1920 else 0) := by
+      cases ht : track with
+      | false => exact ⟨stem,t0,ht0,by simp,by simpa [ht] using hc0⟩
+      | true =>
+        obtain ⟨g,t,one,cost⟩ := parityColumnUnit seed input a b lane bit
+          (zero ht _ (List.mem_cons_self ..)) (seedUnit ht)
+        obtain ⟨h,tr,inc,hcost⟩ := t.rebase stem t0.keep
+        refine ⟨h,t0.thenDo tr,fun row bad => tr.keep _ (ht0 row bad),fun _ => inc _ one,?_⟩
+        rw [Trace.costThen,hcost]
+        simp only [if_true]
+        omega
+    obtain ⟨mid,t,ht,hu,hcost⟩ := extend
     have hb (x : ParityCoordinate) (hx : x ∈ xs) : x.1 < base :=
       inputBound x (List.mem_cons_of_mem _ hx)
-    obtain ⟨finish,p,last,sz,eval,out,u,inv,ucost⟩ :=
-      ih (fun x hx => by have := hb x hx; omega) (nextParity q) ht
+    have hz (on : track = true) (x : ParityCoordinate) (hx : x ∈ xs) :=
+      zero on x (List.mem_cons_of_mem _ hx)
+    obtain ⟨finish,p,last,sz,eval,out,u,inv,outUnit,ucost⟩ :=
+      ih (fun x hx => by have := hb x hx; omega) (nextParity q) ht hu hz
     let gates := p.output (q.circuit.output f)
     obtain ⟨g1,t1,inc1,cost1⟩ := t.rebase gates (p.keep _)
     have future : ∀ c ∈ p.output mid, c ∈ g1 :=
@@ -222,7 +300,7 @@ theorem emitParityRelation (xs : List ParityCoordinate)
     obtain ⟨g2,t2,inc2,cost2⟩ := u.rebase g1 future
     let seq := q.circuit.thenDo p
     have heq : seq.output f = gates := q.circuit.outputThen p f
-    refine ⟨finish,seq,last,?_,?_,g2,heq.symm ▸ t1.thenDo t2,?_,?_⟩
+    refine ⟨finish,seq,last,?_,?_,g2,heq.symm ▸ t1.thenDo t2,?_,?_,?_⟩
     · simp only [List.length_cons,Nat.mul_add,Nat.mul_one]; omega
     · intro v i
       rw [show seq.evaluate v = p.evaluate (q.circuit.evaluate v) from q.circuit.evaluateThen p v,eval]
@@ -232,6 +310,8 @@ theorem emitParityRelation (xs : List ParityCoordinate)
       exact parityScanCongr _ _ _ _ xs (fun x hx => q.circuit.evaluateBelow v (hb x hx))
     · intro row hrow
       exact inc2 _ (inv row hrow)
+    · intro on
+      exact inc2 _ (outUnit on)
     · have concat : (t1.thenDo t2).cost = t.cost + u.cost := by
         rw [Trace.costThen,cost1,cost2]
       have sameCost :
@@ -242,7 +322,37 @@ theorem emitParityRelation (xs : List ParityCoordinate)
         rfl
       rw [sameCost,concat]
       simp only [List.length_cons,Nat.mul_add,Nat.mul_one]
-      omega
+      cases track <;> simp_all <;> omega
+
+/-- Emit the relation without spending trace steps tracking a constant. -/
+theorem emitParityRelation (xs : List ParityCoordinate)
+    (inputBound : ∀ x ∈ xs, x.1 < base)
+    (seed : Wiring 3 base) (initial : XorIn f (fun i => (seed i).val)) :
+    ∃ finish, ∃ p : Circuit base finish, ∃ last : Wiring 3 finish,
+      finish = base + 15*xs.length ∧
+      (∀ v i, p.evaluate v (last i).val = parityScan v i (v (seed i).val) xs) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        XorIn g (fun i => (last i).val) ∧ t.cost ≤ 16128*xs.length := by
+  obtain ⟨finish,p,last,sz,ev,g,t,h,_,cost⟩ :=
+    emitParityCore xs inputBound seed initial 0 false false (by simp) (by simp)
+  exact ⟨finish,p,last,sz,ev,g,t,h,by simpa using cost⟩
+
+/-- If one parity lane has no active coefficients, emit its constant
+    unit on the SAME output wire as the generated XOR relation. -/
+theorem emitParityConstant (xs : List ParityCoordinate)
+    (inputBound : ∀ x ∈ xs, x.1 < base)
+    (seed : Wiring 3 base) (initial : XorIn f (fun i => (seed i).val))
+    (lane : Fin 3) (bit : Bool) (unit : [((seed lane).val,bit)] ∈ f)
+    (zero : ∀ x ∈ xs, parityMask x.2.1 x.2.2 lane = false) :
+    ∃ finish, ∃ p : Circuit base finish, ∃ last : Wiring 3 finish,
+      finish = base + 15*xs.length ∧
+      (∀ v i, p.evaluate v (last i).val = parityScan v i (v (seed i).val) xs) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        XorIn g (fun i => (last i).val) ∧
+        [((last lane).val,bit)] ∈ g ∧ t.cost ≤ 18048*xs.length := by
+  obtain ⟨finish,p,last,sz,ev,g,t,inv,out,cost⟩ :=
+    emitParityCore xs inputBound seed initial lane bit true (fun _ => unit) (fun _ => zero)
+  exact ⟨finish,p,last,sz,ev,g,t,inv,out rfl,by simpa using cost⟩
 
 /-- Extract the exact zero-input clause consumed by the guarded witness compiler. -/
 theorem parityZeroClause (w : Fin 3 → Nat) (h : XorIn f w) :
@@ -361,5 +471,83 @@ theorem emitAffinePair (ws : List Nat) (a b : Affine.Equation)
     rw [hlen] at hcost
     rw [Trace.costThen,cost1,cost2]
     omega
+
+/-- Coefficient-zero hypotheses from a normalized witness give a zero
+    sum lane. Trailing coefficients outside the active width are ignored. -/
+theorem zeroSumCoordinates (ws : List Nat) (a b : List Bool)
+    (zero : ∀ z ∈ (Affine.addBits a b).take ws.length, z = false) :
+    ∀ x ∈ parityCoordinates ws a b, parityMask x.2.1 x.2.2 0 = false := by
+  have head (l r : List Bool) :
+      (Affine.addBits l r).headD false = xor (l.headD false) (r.headD false) := by
+    cases l with
+    | nil =>
+      cases r with
+      | nil => rfl
+      | cons b bs => cases b <;> rfl
+    | cons a as =>
+      cases r with
+      | nil => cases a <;> rfl
+      | cons b bs => cases a <;> cases b <;> rfl
+  have az (l : List Bool) : Affine.addBits l [] = l := by cases l <;> rfl
+  have tail (l r : List Bool) :
+      (Affine.addBits l r).drop 1 = Affine.addBits (l.drop 1) (r.drop 1) := by
+    cases l <;> cases r <;> simp [Affine.addBits,az]
+  induction ws generalizing a b with
+  | nil => simp [parityCoordinates]
+  | cons j js ih =>
+    have facts : (Affine.addBits a b).headD false = false ∧
+        ∀ z ∈ ((Affine.addBits a b).drop 1).take js.length, z = false := by
+      cases h : Affine.addBits a b with
+      | nil => simp
+      | cons c cs =>
+        have hhead := zero c (by simp [h])
+        have htail (z : Bool) (hz : z ∈ cs.take js.length) := zero z (by simp [h,hz])
+        exact ⟨hhead,htail⟩
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · change xor (a.headD false) (b.headD false) = false
+      exact (head a b).symm.trans facts.1
+    · have tz := facts.2
+      rw [tail] at tz
+      exact ih _ _ tz x hx
+
+/-- Contradictory normalized affine pair: derive both the XOR zero-row
+    clause and the constant-one unit using the SAME sum wire. -/
+theorem emitContradictoryAffinePair (ws : List Nat) (a b : Affine.Equation)
+    (bounded : ∀ j ∈ ws, j < base) (seed : Wiring 3 base)
+    (units : ∀ i, [((seed i).val,parityMask a.rhs b.rhs i)] ∈ f)
+    (one : (Affine.addEquations a b).rhs = true)
+    (zero : ∀ z ∈ (Affine.addEquations a b).bits.take ws.length, z = false) :
+    ∃ finish, ∃ p : Circuit base finish, ∃ last : Wiring 3 finish,
+      finish = base + 15*ws.length ∧
+      (∀ v i, p.evaluate v (last i).val =
+        parityScan v i (v (seed i).val) (parityCoordinates ws a.bits b.bits)) ∧
+      ∃ g, ∃ t : Trace (p.output f) g,
+        [((last 0).val,false),((last 1).val,true),((last 2).val,true)] ∈ g ∧
+        [((last 0).val,true)] ∈ g ∧ t.cost ≤ 18048*ws.length+8 := by
+  have consist : xorState (parityMask a.rhs b.rhs) = true := by
+    cases a.rhs <;> cases b.rhs <;> rfl
+  have he : parityMask a.rhs b.rhs 0 = true := by
+    change xor a.rhs b.rhs = true
+    change Affine.bx a.rhs b.rhs = true at one
+    generalize a.rhs = x at one ⊢
+    generalize b.rhs = y at one ⊢
+    cases x <;> cases y <;> exact one
+  have hu : [((seed 0).val,true)] ∈ f := he ▸ units 0
+  obtain ⟨stem,prep,inv,pc⟩ := paritySeed _ _ consist units
+  let xs := parityCoordinates ws a.bits b.bits
+  obtain ⟨finish,p,last,sz,sem,g,t,rel,final,cost⟩ :=
+    emitParityConstant xs (parityCoordinateBound ws a.bits b.bits bounded) seed inv
+      0 true (prep.keep _ hu) (zeroSumCoordinates ws a.bits b.bits zero)
+  have len : xs.length = ws.length := parityCoordinatesLength ws a.bits b.bits
+  obtain ⟨g1,t1,inc,c1⟩ := prep.rebase (p.output f) (p.keep _)
+  obtain ⟨g2,t2,inc2,c2⟩ := t.rebase g1 (p.outputSub f stem g1 t1.keep inc)
+  refine ⟨finish,p,last,by simpa [len] using sz,sem,g2,t1.thenDo t2,
+    inc2 _ (parityZeroClause _ rel),inc2 _ final,?_⟩
+  change t.cost ≤ 18048*xs.length at cost
+  rw [len] at cost
+  rw [Trace.costThen,c1,c2]
+  omega
+
 
 end HittingXor.ER
