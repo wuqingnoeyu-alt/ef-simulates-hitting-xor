@@ -35,3 +35,7 @@ import HittingXor.CanonicalHits
 import HittingXor.CertificateExclusions
 
 import HittingXor.BoundedGates
+import HittingXor.RegroupGates
+import HittingXor.SaturationGates
+import HittingXor.TwinGates
+import HittingXor.PrefixSplitGates

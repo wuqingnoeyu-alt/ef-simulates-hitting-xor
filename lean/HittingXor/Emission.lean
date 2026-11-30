@@ -34,6 +34,14 @@ theorem Emission.costExact (p : Emission f g) (q : Refutation g) :
   | truth _ _ ih => simp [close, cost, Refutation.steps, ih, Nat.add_assoc]
   | batch t _ ih => simp [close, cost, Trace.closeSteps, ih, Nat.add_assoc]
 
+/-- Every emitted proof arena retains the original clauses. -/
+theorem Emission.keep (p : Emission f g) (c : Clause) (h : c ∈ f) : c ∈ g := by
+  induction p with
+  | nil => exact h
+  | gate _ _ _ _ ih => exact ih (List.mem_append.mpr (Or.inr h))
+  | truth _ _ ih => exact ih (List.mem_cons_of_mem _ h)
+  | batch t _ ih => exact ih (t.keep _ h)
+
 /-- Splice checked emissions without re-emitting their earlier steps. -/
 def Emission.append (p : Emission f g) (q : Emission g h) : Emission f h :=
   match p with

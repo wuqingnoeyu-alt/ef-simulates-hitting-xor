@@ -148,4 +148,17 @@ theorem Circuit.emitWiredRow (p : Circuit n k) (w : Wiring n base)
   simp [he] at hb
   omega
 
+theorem Circuit.availableAll (p : Circuit n k) (known : Nat -> Bool)
+    (initial : ∀ j < n, known j = true) (i : Nat) (hi : i < k) :
+    p.available known i = true := by
+  induction p generalizing known with
+  | stop => exact initial _ hi
+  | @gate n k a b ha hb rest ih =>
+    rw [Circuit.available]
+    apply ih _ _ hi
+    intro j hj
+    by_cases eq : j = n
+    · simp [eq, initial a.1 ha, initial b.1 hb]
+    · simp [eq, initial j (by omega)]
+
 end HittingXor.ER

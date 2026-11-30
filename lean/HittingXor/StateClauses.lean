@@ -176,4 +176,94 @@ theorem Circuit.stateColumn (p : Circuit n k) (xs : List Nat)
     exact Nat.le_trans sz (Nat.mul_le_mul_right _ hrows)
 
 
+set_option maxHeartbeats 1000000 in
+/-- Initialize a fixed-width invariant from its seed units. Distinct input
+    positions may share a wire when they have the same seed bit. -/
+theorem seedStateFromUnits (ok : (Fin n -> Bool) -> Bool) (seed : Fin n -> Bool)
+    (init : ok seed = true) (prior : Fin n -> Nat)
+    (units : ∀ i, [(prior i,seed i)] ∈ f) :
+    ∃ g, ∃ t : Trace f g,
+      (∀ row, ok row = false -> forbidState prior row ∈ g) ∧ t.cost ≤ 2^n := by
+  let rows := (boolRows n).filter fun r => !ok r
+  let cs := rows.map (forbidState prior)
+  obtain ⟨g,t,all,sz⟩ := deriveBatch f cs 1 (by
+    intro c hc
+    obtain ⟨row,hm,rfl⟩ := List.mem_map.mp hc
+    have hb := (List.mem_filter.mp hm).2
+    have ne : ∃ i, row i ≠ seed i := by
+      apply Classical.byContradiction
+      intro hn
+      have e : row = seed := by
+        funext i
+        apply Classical.byContradiction
+        intro hi
+        exact hn ⟨i,hi⟩
+      simp [e,init] at hb
+    obtain ⟨i,hi⟩ := ne
+    have b : (!row i) = seed i := by
+      cases h : row i <;> cases k : seed i <;> simp_all
+    have hmem : (prior i, !row i) ∈ forbidState prior row := by
+      apply List.mem_iff_getElem.mpr
+      exact ⟨i.val,by simpa only [forbidState,List.length_ofFn] using i.isLt,
+        by simp only [forbidState,List.getElem_ofFn]⟩
+    have sub : ∀ l ∈ ([(prior i,seed i)] : Clause), l ∈ forbidState prior row := by
+      intro l hl
+      have e : l = (prior i,seed i) := by simpa using hl
+      rw [e,← b]
+      exact hmem
+    exact ⟨_, .weak (units i) sub .nil, List.mem_cons_self ..,Nat.le_refl 1⟩)
+  refine ⟨g,t,?_,?_⟩
+  · intro row h
+    apply all
+    exact List.mem_map.mpr ⟨row,List.mem_filter.mpr ⟨boolRowsComplete row,by simp [h]⟩,rfl⟩
+  · have hr := List.length_filter_le (fun r => !ok r) (boolRows n)
+    rw [boolRowsLength] at hr
+    have hlen : cs.length = rows.length := by simp only [cs,List.length_map]
+    rw [hlen,Nat.mul_one] at sz
+    exact Nat.le_trans sz hr
+
+/-- Project a clause from the final invariant using only its eight state
+    wires. Target indices denote actual outputs of the arithmetic circuit. -/
+theorem projectStateClause (ok : (Fin n -> Bool) -> Bool) (wires : Fin n -> Nat) (injective : ∀ i j, wires i = wires j -> i = j)
+    (earlier : ∀ row, ok row = false -> forbidState wires row ∈ f)
+    (target : List (Fin n × Bool)) (row : Fin n -> Bool)
+    (pins : ∀ l ∈ target, row l.1 = !l.2)
+    (denied : ∀ s : Fin n -> Bool, (∀ l ∈ target, s l.1 = !l.2) -> ok s = false) :
+    let c := target.map fun l => (wires l.1,l.2)
+    ∃ g, ∃ t : Trace f g, c ∈ g ∧ t.cost + 2 ≤ (3*n+3)*2^n := by
+  classical
+  dsimp only
+  let xs := List.ofFn wires
+  let seed : Valuation := fun j =>
+    if h : ∃ i, wires i = j then row (Classical.choose h) else false
+  have hs (i : Fin n) : seed (wires i) = row i := by
+    have h : ∃ j, wires j = wires i := ⟨i,rfl⟩
+    have e := injective (Classical.choose h) i (Classical.choose_spec h)
+    simp [seed,h,e]
+  have mp := emitPinnedClause (f := f) (c := target.map fun l => (wires l.1,l.2)) (w := n)
+    xs seed (by
+      intro l hl
+      obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hl
+      exact (hs p.1).trans (pins p hp))
+    (by
+      intro v hv
+      let s : Fin n -> Bool := fun i => v (wires i)
+      have e : ok s = false := denied s (fun l hl => hv _ (List.mem_map.mpr ⟨l,hl,rfl⟩))
+      refine ⟨forbidState wires s,earlier s e,by simp [forbidState],?_⟩
+      intro l hl
+      obtain ⟨j,hj,eq⟩ := List.mem_iff_getElem.mp hl
+      have h : j < n := by simpa only [forbidState,List.length_ofFn] using hj
+      have eql : (wires ⟨j,h⟩,!s ⟨j,h⟩) = l := by simpa only [forbidState,List.getElem_ofFn] using eq
+      rw [← eql]
+      constructor
+      · apply List.mem_append.mpr
+        left
+        apply List.mem_iff_getElem.mpr
+        exact ⟨j,by simpa only [xs,List.length_ofFn] using h,by simp only [xs,List.getElem_ofFn]⟩
+      · simp [s])
+  obtain ⟨g,t,hm,sz⟩ := mp
+  have len : xs.length = n := by simp only [xs,List.length_ofFn]
+  rw [len] at sz
+  exact ⟨g,t,hm,sz⟩
+
 end HittingXor.ER

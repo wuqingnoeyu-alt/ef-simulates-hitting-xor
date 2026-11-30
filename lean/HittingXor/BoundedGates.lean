@@ -1,6 +1,7 @@
 import HittingXor.StateClauses
 import HittingXor.CircuitWiring
 import HittingXor.Words
+import HittingXor.TraceArena
 
 namespace HittingXor.ER
 
@@ -190,50 +191,11 @@ set_option maxRecDepth 1024
 def boundedWire (w : Wiring 11 base) (i : Fin 8) : Nat :=
   ((boundedColumn.instantiate w).outputWires (boundedOutput i)).val
 
-set_option maxHeartbeats 1000000 in
-/-- Initialize the forbidden-state table from just the two usual
-    Boolean seed units. The eight input positions may share those wires. -/
 theorem seedBoundedState (prior : Fin 8 -> Nat)
     (units : ∀ i, [(prior i,boundedSeed i)] ∈ f) :
     ∃ g, ∃ t : Trace f g,
-      (∀ row, boundedState row = false -> forbidState prior row ∈ g) ∧ t.cost ≤ 256 := by
-  let rows := (boolRows 8).filter fun r => !boundedState r
-  let cs := rows.map (forbidState prior)
-  obtain ⟨g,t,all,sz⟩ := deriveBatch f cs 1 (by
-    intro c hc
-    obtain ⟨row,hm,rfl⟩ := List.mem_map.mp hc
-    have hb := (List.mem_filter.mp hm).2
-    have ne : ∃ i, row i ≠ boundedSeed i := by
-      apply Classical.byContradiction
-      intro hn
-      have e : row = boundedSeed := by
-        funext i
-        apply Classical.byContradiction
-        intro hi
-        exact hn ⟨i,hi⟩
-      simp [e,boundedSeedAllowed] at hb
-    obtain ⟨i,hi⟩ := ne
-    have b : (!row i) = boundedSeed i := by
-      cases h : row i <;> cases k : boundedSeed i <;> simp_all
-    have hmem : (prior i, !row i) ∈ forbidState prior row := by
-      apply List.mem_iff_getElem.mpr
-      exact ⟨i.val,by simpa only [forbidState,List.length_ofFn] using i.isLt,
-        by simp only [forbidState,List.getElem_ofFn]⟩
-    have sub : ∀ l ∈ ([(prior i,boundedSeed i)] : Clause), l ∈ forbidState prior row := by
-      intro l hl
-      have e : l = (prior i,boundedSeed i) := by simpa using hl
-      rw [e,← b]
-      exact hmem
-    exact ⟨_, .weak (units i) sub .nil, List.mem_cons_self ..,Nat.le_refl 1⟩)
-  refine ⟨g,t,?_,?_⟩
-  · intro row h
-    apply all
-    exact List.mem_map.mpr ⟨row,List.mem_filter.mpr ⟨boolRowsComplete row,by simp [h]⟩,rfl⟩
-  · have hr := List.length_filter_le (fun r => !boundedState r) (boolRows 8)
-    rw [boolRowsLength] at hr
-    have hlen : cs.length = rows.length := by simp only [cs,List.length_map]
-    rw [hlen,Nat.mul_one] at sz
-    exact Nat.le_trans sz hr
+      (∀ row, boundedState row = false -> forbidState prior row ∈ g) ∧ t.cost ≤ 256 :=
+  seedStateFromUnits boundedState boundedSeed boundedSeedAllowed prior units
 
 private theorem boundedOutputFresh (j : Fin 8) : 11 ≤ (boundedOutput j).val := by
   rcases boundedIndices j with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
@@ -254,19 +216,6 @@ theorem boundedWireUnique (w : Wiring 11 base) (i j : Fin 8)
   have := boundedOutputFresh i
   have := boundedOutputFresh j
   omega
-
-private theorem availableAll (p : Circuit n k) (known : Nat -> Bool)
-    (initial : ∀ j < n, known j = true) (i : Nat) (hi : i < k) :
-    p.available known i = true := by
-  induction p generalizing known with
-  | stop => exact initial _ hi
-  | @gate n k a b ha hb rest ih =>
-    rw [Circuit.available]
-    apply ih _ _ hi
-    intro j hj
-    by_cases eq : j = n
-    · simp [eq, initial a.1 ha, initial b.1 hb]
-    · simp [eq, initial j (by omega)]
 
 theorem boundedColumnAdvance (w : Wiring 11 base)
     (earlier : ∀ row, boundedState row = false ->
@@ -293,7 +242,7 @@ theorem boundedColumnAdvance (w : Wiring 11 base)
   obtain ⟨g,t,all,cost⟩ := q.circuit.stateColumn (f := f) xs hxs
     (fun i : Fin 8 => (w ⟨i.val,by omega⟩).val) (boundedWire w)
     (fun s => boundedState s = true) boundedState (fun i => mem _)
-    (fun i => boundedColumn.instantiateAvailable w tr (boundedOutput i) (availableAll boundedColumn (fun _ => true) (fun _ _ => rfl) _ (boundedOutput i).isLt))
+    (fun i => boundedColumn.instantiateAvailable w tr (boundedOutput i) (boundedColumn.availableAll (fun _ => true) (fun _ _ => rfl) _ (boundedOutput i).isLt))
     (fun i => boundedColumn.instantiateFreshOutput w (boundedOutput i) (boundedOutputFresh i))
     (by
       intro v hv
@@ -324,11 +273,87 @@ theorem boundedColumnAdvance (w : Wiring 11 base)
   rw [gap,len] at cost
   exact cost
 
+/-- On the real doubled-bound lane, each outgoing carry equals the
+    current bound bit, independently of the incoming carry. -/
+theorem boundedCarryLink (w : Wiring 11 base) (bit : Bool) :
+    let q := boundedColumn.instantiate w
+    ∃ g, ∃ t : Trace (q.circuit.output f) g,
+      [((w 10).val,!bit),(boundedWire w 1,bit)] ∈ g ∧ t.cost ≤ 764 := by
+  dsimp only
+  let q := boundedColumn.instantiate w
+  let known : Nat -> Bool := fun i => (i == (w 10).val) || [((w 1).val)].contains i
+  let templateKnown : Nat -> Bool := fun i => (i == 10) || (i == 1)
+  have transfer : KnownTransfer w templateKnown known := by
+    intro i hi
+    change ((i.val == 10) || (i.val == 1)) = true at hi
+    rcases Bool.or_eq_true_iff.mp hi with h | h
+    · have eq : i = 10 := Fin.ext (beq_iff_eq.mp h)
+      subst i
+      simp [known]
+    · have eq : i = 1 := Fin.ext (beq_iff_eq.mp h)
+      subst i
+      simp [known]
+  have avail : q.circuit.available known (boundedWire w 1) = true :=
+    boundedColumn.instantiateAvailable w transfer (boundedOutput 1) (by decide)
+  have fresh : base ≤ boundedWire w 1 :=
+    boundedColumn.instantiateFreshOutput w (boundedOutput 1) (by decide)
+  have row (v : Valuation) (hs : v (w 10).val = bit) :
+      q.circuit.evaluate v (boundedWire w 1) = bit := by
+    let vals : Valuation := fun j => if h : j < 11 then v (w ⟨j,h⟩).val else false
+    have ag : Agree w vals v := by intro j; simp [vals,j.isLt]
+    have ev := boundedColumn.instantiateEvaluate w ag (boundedOutput 1)
+    change boundedColumn.evaluate vals (boundedOutput 1).val =
+      q.circuit.evaluate v (boundedWire w 1) at ev
+    rw [← ev,boundedColumnBit]
+    change (addBit (v (w 10).val) (v (w 10).val) (v (w 1).val)).2 = bit
+    rw [hs]
+    cases bit <;> simp [addBit]
+  obtain ⟨g,t,hm,sz⟩ := q.circuit.emitLocalPinned (f := f)
+    (c := [((w 10).val,!bit),(boundedWire w 1,bit)]) (w := 0)
+    [((w 1).val)] (by intro j hj; rw [List.mem_singleton.mp hj]; exact (w 1).isLt)
+    (w 10) bit (List.mem_cons_self ..) (by
+      intro v h
+      refine Or.inl ⟨boundedWire w 1,fresh,avail,?_⟩
+      rw [row v h]
+      exact List.mem_cons_of_mem _ (List.mem_cons_self ..))
+  have hsize := boundedColumn.instantiateSize w
+  have gap : q.finish-base = 53 := by change q.finish+11 = base+64 at hsize; omega
+  rw [gap] at sz
+  change t.cost + 2 ≤ 766 at sz
+  exact ⟨g,t,hm,by omega⟩
+
+/-- Identify all re-wired outputs and the pointwise state transition;
+    this is shared by the basic and top-carry runs. -/
+theorem boundedEvaluate (w : Wiring 11 base) (v : Valuation) :
+    (fun i => (boundedColumn.instantiate w).circuit.evaluate v (boundedWire w i)) =
+      boundedStep (fun i => v (w ⟨i.val,by omega⟩).val) (v (w 8).val) (v (w 9).val) (v (w 10).val) := by
+  let vals : Valuation := fun j => if h : j < 11 then v (w ⟨j,h⟩).val else false
+  have ag : Agree w vals v := by intro j; simp [vals,j.isLt]
+  funext i
+  have ev := boundedColumn.instantiateEvaluate w ag (boundedOutput i)
+  change boundedColumn.evaluate vals (boundedOutput i).val =
+    (boundedColumn.instantiate w).circuit.evaluate v (boundedWire w i) at ev
+  rw [← ev,boundedColumnBit]
+  have h : (fun j : Fin 8 => vals j.val) = fun j => v (w ⟨j.val,by omega⟩).val := by
+    funext j
+    simp [vals,show j.val < 11 by omega]
+  rw [h]
+  rfl
+
+def lastCapBit (xs : List (Nat × Nat × Nat)) (before : Option Nat) : Option Nat :=
+  (xs.map fun x => x.2.2).getLast?.or before
+
+private theorem lastCapBit_cons (x : Nat × Nat × Nat) (xs : List (Nat × Nat × Nat)) (before : Option Nat) :
+    lastCapBit (x::xs) before = lastCapBit xs (some x.2.2) := by
+  simp only [lastCapBit,List.map_cons,List.getLast?_cons]
+  cases (xs.map fun y => y.2.2).getLast? <;> rfl
+
 /-- Wire-level finite-state run over arbitrary length, starting from the
     caller's seed clauses. The original word bits may alias each other. -/
 theorem boundedRun (xs : List (Nat × Nat × Nat))
     (inputs : ∀ p ∈ xs, p.1 < base ∧ p.2.1 < base ∧ p.2.2 < base)
-    (prior : Fin 8 -> Fin base)
+    (prior : Fin 8 -> Fin base) (before : Option Nat)
+    (prevCarry : ∀ h, before = some h -> [(h,true),((prior 1).val,false)] ∈ f)
     (initial : ∀ row, boundedState row = false -> forbidState (fun j => (prior j).val) row ∈ f) :
     ∃ finish, ∃ p : Circuit base finish, ∃ last : Fin 8 -> Fin finish,
       finish = base + 53*xs.length ∧
@@ -338,10 +363,11 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
           (fun j => v (prior j).val)) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
         (∀ row, boundedState row = false -> forbidState (fun j => (last j).val) row ∈ g) ∧
-        t.cost ≤ 213385216*xs.length := by
-  induction xs generalizing base f with
+        (∀ h, lastCapBit xs before = some h -> [(h,true),((last 1).val,false)] ∈ g) ∧
+        t.cost ≤ 213385980*xs.length := by
+  induction xs generalizing base f before with
   | nil =>
-    exact ⟨base,.stop,prior,by simp,(by simp),(by intro v; rfl),f,.nil,initial,by simp [Trace.cost]⟩
+    exact ⟨base,.stop,prior,by simp,(by simp),(by intro v; rfl),f,.nil,initial,by simpa [lastCapBit] using prevCarry,by simp [Trace.cost]⟩
   | cons x rest ih =>
     have ⟨h1,h2,h3⟩ := inputs x (List.mem_cons_self ..)
     let w : Wiring 11 base := fun j =>
@@ -358,21 +384,28 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
       funext j
       simp [w,j.isLt]
     obtain ⟨middle,t,exclusions,quota⟩ := boundedColumnAdvance (f := f) w (by simpa only [old] using initial)
+    obtain ⟨_,raw,whereLink,szRaw⟩ := boundedCarryLink (f := f) w false
+    obtain ⟨withCarry,add,incAdd,szAdd⟩ := raw.rebase middle t.keep
+    have link : [(x.2.2,true),((next 1).val,false)] ∈ withCarry :=
+      incAdd _ whereLink
     have restOld (y : Nat × Nat × Nat) (hm : y ∈ rest) :=
       inputs y (List.mem_cons_of_mem _ hm)
     have restNew (y : Nat × Nat × Nat) (hm : y ∈ rest) :
         y.1 < q.finish ∧ y.2.1 < q.finish ∧ y.2.2 < q.finish := by
       obtain ⟨z1,z2,z3⟩ := restOld y hm
       exact ⟨by omega,by omega,by omega⟩
-    obtain ⟨finish,p,last,sz,distinct,ev,tail,u,remaining,szU⟩ := ih restNew next exclusions
+    obtain ⟨finish,p,last,sz,distinct,ev,tail,u,remaining,exitLink,szU⟩ :=
+      ih restNew next (some x.2.2)
+        (fun h hh => by cases hh; exact link)
+        (fun row bad => add.keep _ (exclusions row bad))
     let seq := q.circuit.thenDo p
     let gates := p.output (q.circuit.output f)
     have same : seq.output f = gates := q.circuit.outputThen p f
-    obtain ⟨g1,t1,inc1,sz1⟩ := t.rebase gates (p.keep _)
-    have future : ∀ c, c ∈ p.output middle -> c ∈ g1 :=
-      p.outputSub (q.circuit.output f) middle g1 t1.keep inc1
+    obtain ⟨g1,t1,inc1,sz1⟩  := (t.thenDo add).rebase gates (p.keep _)
+    have future : ∀ c, c ∈ p.output withCarry -> c ∈ g1 :=
+      p.outputSub (q.circuit.output f) withCarry g1 t1.keep inc1
     obtain ⟨g2,t2,inc2,sz2⟩ := u.rebase g1 future
-    refine ⟨finish,seq,last,?_,?_,?_,g2,same.symm ▸ t1.thenDo t2,?_,?_⟩
+    refine ⟨finish,seq,last,?_,?_,?_,g2,same.symm ▸ t1.thenDo t2,?_,?_,?_⟩
     · simp only [List.length_cons,Nat.mul_add,Nat.mul_one]
       omega
     · intro _ i j eq
@@ -383,16 +416,12 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
       rw [hseq,ev pre]
       have step : (fun i => pre (next i).val) =
           boundedStep (fun j => v (prior j).val) (v x.1) (v x.2.1) (v x.2.2) := by
-        let vals : Valuation := fun j => if h : j < 11 then v (w ⟨j,h⟩).val else false
-        have ag : Agree w vals v := by intro j; simp [vals,j.isLt]
-        have init : (fun j : Fin 8 => vals j.val) = fun j => v (prior j).val := by
-          funext j
-          simp [vals,w,j.isLt,show j.val < 11 by omega]
-        funext i
-        have eq := boundedColumn.instantiateEvaluate w ag (boundedOutput i)
-        change boundedColumn.evaluate vals (boundedOutput i).val = pre (next i).val at eq
-        rw [← eq,boundedColumnBit,init]
-        rfl
+        have e := boundedEvaluate w v
+        change (fun i => pre (next i).val) =
+          boundedStep (fun i => v ((fun j : Fin 8 => (w ⟨j.val,by omega⟩).val) i))
+            (v (w 8).val) (v (w 9).val) (v (w 10).val) at e
+        rw [old] at e
+        exact e
       rw [step]
       simp only [List.foldl_cons]
       generalize boundedStep (fun j => v (prior j).val) (v x.1) (v x.2.1) (v x.2.2) = s
@@ -412,7 +441,11 @@ theorem boundedRun (xs : List (Nat × Nat × Nat))
       exact congr rest (fun _ h => h) s
     · intro row bad
       exact inc2 _ (remaining row bad)
-    · have c : (t1.thenDo t2).cost = t.cost + u.cost := by rw [Trace.costThen,sz1,sz2]
+    · intro h hh
+      rw [lastCapBit_cons] at hh
+      exact inc2 _ (exitLink h hh)
+    · have c : (t1.thenDo t2).cost = t.cost + add.cost + u.cost := by
+        rw [Trace.costThen,sz1,sz2,Trace.costThen]
       have k : (same.symm ▸ t1.thenDo t2 : Trace (seq.output f) g2).cost = (t1.thenDo t2).cost := by
         generalize t1.thenDo t2 = trace
         generalize seq.output f = other at same ⊢
@@ -431,41 +464,11 @@ theorem boundedClause (wires : Fin 8 -> Nat) (injective : ∀ i j, wires i = wir
     (pins : ∀ l ∈ target, row l.1 = !l.2)
     (denied : ∀ s : Fin 8 -> Bool, (∀ l ∈ target, s l.1 = !l.2) -> boundedState s = false) :
     let c := target.map fun l => (wires l.1,l.2)
-    ∃ g, ∃ t : Trace f g, c ∈ g ∧ t.cost ≤ 6910 := by
-  classical
-  dsimp only
-  let xs := List.ofFn wires
-  let seed : Valuation := fun j =>
-    if h : ∃ i, wires i = j then row (Classical.choose h) else false
-  have hs (i : Fin 8) : seed (wires i) = row i := by
-    have h : ∃ j, wires j = wires i := ⟨i,rfl⟩
-    have e := injective (Classical.choose h) i (Classical.choose_spec h)
-    simp [seed,h,e]
-  have mp := emitPinnedClause (f := f) (c := target.map fun l => (wires l.1,l.2)) (w := 8)
-    xs seed (by
-      intro l hl
-      obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hl
-      exact (hs p.1).trans (pins p hp))
-    (by
-      intro v hv
-      let s : Fin 8 -> Bool := fun i => v (wires i)
-      have e : boundedState s = false := denied s (fun l hl => hv _ (List.mem_map.mpr ⟨l,hl,rfl⟩))
-      refine ⟨forbidState wires s,earlier s e,by simp [forbidState],?_⟩
-      intro l hl
-      obtain ⟨j,hj,eq⟩ := List.mem_iff_getElem.mp hl
-      have h : j < 8 := by simpa only [forbidState,List.length_ofFn] using hj
-      have eql : (wires ⟨j,h⟩,!s ⟨j,h⟩) = l := by simpa only [forbidState,List.getElem_ofFn] using eq
-      rw [← eql]
-      constructor
-      · apply List.mem_append.mpr
-        left
-        apply List.mem_iff_getElem.mpr
-        exact ⟨j,by simpa only [xs,List.length_ofFn] using h,by simp only [xs,List.getElem_ofFn]⟩
-      · simp [s])
-  obtain ⟨g,t,hm,sz⟩ := mp
-  have len : xs.length = 8 := by simp only [xs,List.length_ofFn]
-  rw [len] at sz
-  exact ⟨g,t,hm,by omega⟩
+    ∃ g, ∃ t : Trace f g, c ∈ g ∧ t.cost ≤ 6910 :=
+  by
+    obtain ⟨g,t,hm,sz⟩ := projectStateClause boundedState wires injective earlier target row pins denied
+    change t.cost + 2 ≤ 6912 at sz
+    exact ⟨g,t,hm,by omega⟩
 
 /-- Incoming capped operands imply a capped sum; an equal sum forces each
     operand to reach the bound. All three are actual clausal consequences. -/
@@ -541,20 +544,22 @@ theorem emitBoundedWords (xs : List (Nat × Nat × Nat)) (nonempty : xs ≠ [])
       (∀ v : Valuation, v hi.val = true -> v lo.val = false ->
         (fun i => p.evaluate v (last i).val) =
           xs.foldl (fun s bits => boundedStep s (v bits.1) (v bits.2.1) (v bits.2.2)) boundedSeed) ∧
-      ∃ g, ∃ out : Emission f g,
+      ∃ g, ∃ out : Emission f g, Bounded finish g ∧
         [((last 1).val,true),((last 2).val,false),((last 3).val,false),((last 4).val,true)] ∈ g ∧
         [((last 1).val,true),((last 2).val,false),((last 3).val,false),((last 5).val,false),
           ((last 6).val,true)] ∈ g ∧
         [((last 1).val,true),((last 2).val,false),((last 3).val,false),((last 5).val,false),
           ((last 7).val,true)] ∈ g ∧
-        out.cost ≤ 20986 + 213385269*xs.length := by
+        (∀ h, lastCapBit xs none = some h -> [(h,true),((last 1).val,false)] ∈ g) ∧
+        out.cost ≤ 20986 + 213386033*xs.length := by
   let prior : Fin 8 -> Fin base := fun i => if boundedSeed i then hi else lo
   have units (i : Fin 8) : [((prior i).val,boundedSeed i)] ∈ f := by
     cases e : boundedSeed i
     · simpa [prior,e] using hlo
     · simpa [prior,e] using hhi
   obtain ⟨stem,t,initial,sz0⟩ := seedBoundedState (fun i => (prior i).val) units
-  obtain ⟨finish,p,last,shape,inj,ev,g,u,pruned,sz1⟩ := boundedRun xs inputs prior initial
+  obtain ⟨finish,p,last,shape,inj,ev,g,u,pruned,exitLink,sz1⟩ :=
+    boundedRun xs inputs prior none (by simp) initial
   obtain ⟨g2,z,h1,h2,h3,sz2⟩ :=
     boundedLinks (fun j => (last j).val) (inj (Or.inr nonempty)) pruned
   obtain ⟨g1,t1,inc1,c1⟩ := t.rebase (p.output f) (p.keep _)
@@ -562,17 +567,43 @@ theorem emitBoundedWords (xs : List (Nat × Nat × Nat)) (nonempty : xs ≠ [])
     p.outputSub f stem g1 t1.keep inc1
   obtain ⟨g2',u1,inc2,c2⟩ := u.rebase g1 next
   obtain ⟨g3,z1,inc3,c3⟩ := z.rebase g2' inc2
-  let out := (p.emit hf).append (.batch t1 (.batch u1 (.batch z1 .nil)))
-  refine ⟨finish,p,last,shape,?_,g3,out,inc3 _ h1,inc3 _ h2,inc3 _ h3,?_⟩
+  obtain ⟨safe,v,outBound,c4,inc4⟩ := (t1.thenDo (u1.thenDo z1)).keepArena (p.outputBound hf)
+  have retain (cs : List (Fin 8 × Bool))
+      (hm : cs.map (fun j => ((last j.1).val,j.2)) ∈ g2) :
+      cs.map (fun j => ((last j.1).val,j.2)) ∈ safe := by
+    apply inc4 _ (inc3 _ hm)
+    intro lit hl
+    obtain ⟨j,_,rfl⟩ := List.mem_map.mp hl
+    exact (last j.1).isLt
+  let out := (p.emit hf).append (.batch v .nil)
+  refine ⟨finish,p,last,shape,?_,safe,out,outBound,?_,?_,?_,?_,?_⟩
   · intro v htrue hfalse
     have e : (fun i => v (prior i).val) = boundedSeed := by
       funext i
       cases h : boundedSeed i <;> simp [prior,h,htrue,hfalse]
     rw [ev,e]
+  · exact retain [(1,true),(2,false),(3,false),(4,true)] h1
+  · exact retain [(1,true),(2,false),(3,false),(5,false),(6,true)] h2
+  · exact retain [(1,true),(2,false),(3,false),(5,false),(7,true)] h3
+  · intro h hh
+    apply inc4 _ (inc3 _ (z.keep _ (exitLink h hh)))
+    intro l hl
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at hl
+    rcases hl with rfl | rfl
+    · have top : (xs.map fun x => x.2.2).getLast? = some h := by
+        by_cases e : (xs.map fun x => x.2.2).getLast? = none
+        · simp [lastCapBit,e] at hh
+        · cases e' : (xs.map fun x => x.2.2).getLast? with
+          | none => exact False.elim (e e')
+          | some a => simpa [lastCapBit,e'] using hh
+      obtain ⟨x,hx,eq⟩ := List.mem_map.mp (List.mem_of_getLast?_eq_some top)
+      have hb := (inputs x hx).2.2
+      exact Nat.lt_of_lt_of_le (eq ▸ hb) (by omega)
+    · exact (last 1).isLt
   · have cz := p.emitCost hf
     unfold out
     rw [Emission.costAppend]
-    simp only [Emission.cost,c1,c2,c3]
+    simp only [Emission.cost,Nat.add_zero,c4,Trace.costThen,c1,c2,c3]
     omega
 
 end HittingXor.ER
