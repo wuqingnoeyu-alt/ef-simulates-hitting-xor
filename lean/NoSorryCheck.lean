@@ -70,3 +70,9 @@ import HittingXor
 #print axioms HittingXor.ER.emitParityRelation
 #print axioms HittingXor.ER.parityScanCoeffs
 #print axioms HittingXor.ER.emitAffinePair
+
+#print axioms HittingXor.ER.Circuit.availableThen
+#print axioms HittingXor.ER.parityJoinColumn
+#print axioms HittingXor.ER.emitJoinedParity
+#print axioms HittingXor.ER.joinedGuardedZeros
+#print axioms HittingXor.ER.joinedParitySeed
