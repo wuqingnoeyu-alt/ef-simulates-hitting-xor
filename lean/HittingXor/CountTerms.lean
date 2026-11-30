@@ -77,7 +77,7 @@ theorem emitPivotSplitTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
     let jobs := 2*k+1
     ∃ mid m, ∃ p : Circuit base mid, ∃ hits : Wiring 3 mid, ∃ z : Fin mid,
       ∃ term : SplitCount m w, ∃ g, ∃ e : Emission f g,
-      Bounded m g ∧ base ≤ m ∧ m ≤ base+ws.length*(5*r)+r+11*w ∧
+      Bounded m g ∧ base ≤ m ∧ mid ≤ m ∧ m ≤ base+ws.length*(5*r)+r+11*w ∧
       (∀ c ∈ p.output [], c ∈ g) ∧ z.val = zero.val ∧ term.Witness g zero.val ∧
       term.parent.raw = (hitWord w shift z (hits 0)).raw ∧
       term.left.raw = (hitWord w shift z (hits 1)).raw ∧
@@ -85,9 +85,12 @@ theorem emitPivotSplitTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
       (∀ v, v truth.val = true → v zero.val = false →
           p.evaluate v (hits 0).val = Affine.holds (rs.map (Affine.eliminate rs[pivot.val])) (ws.map v) ∧
           ∀ b : Bool, p.evaluate v (hits (branchTag b)).val = Affine.holds rs (b :: ws.map v)) ∧
+      RowMask g base mid ws (rs.map (Affine.eliminate rs[pivot.val])) truth.val zero.val (hits 0).val ∧
+      (∀ b : Bool, RowMask g base mid ws (rs.map (fun e => Affine.restrict e b))
+        truth.val zero.val (hits (branchTag b)).val) ∧
       e.cost ≤ ws.length*(5*r)+r+8*jobs+ws.length*(jobs*(128*(35*r+21)))+
         3*(k*(k+1))+110*k+28+11*w+(2*w)*((77*w+21)*16)+2*w := by
-  obtain ⟨mid,m,p,q,hits,z,sum,h,pre,bh,ms,pc,sem,maskDefs,gates,he,_,shape,hz,eqs⟩ :=
+  obtain ⟨mid,m,p,q,hits,z,sum,h,pre,bh,ms,pc,sem,maskDefs,parentMask,childMasks,gates,he,_,shape,hz,eqs⟩ :=
     emitPivotBoundaryTerm ws rs pivot pHead truth zero truthUnit zeroUnit small hf w shift fits
   subst m
   have bounds : base ≤ (buildWord (pairWords (hitWord w shift z (hits 1))
@@ -105,9 +108,14 @@ theorem emitPivotSplitTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
   obtain ⟨term,g,e,bg,pp,ll,rr,wit,cost⟩ :=
     emitWeightedSplitWitness (hitWord w shift z (hits 0)) (hitWord w shift z (hits 1))
       (hitWord w shift z (hits 2)) z h bh gates rel
-  refine ⟨mid,_,p,hits,z,term,g,pre.append e,bg,bounds,ms,fun c hc => e.keep _ (maskDefs c hc),hz,hz ▸ wit,pp,ll,rr,sem,?_⟩
-  rw [Emission.costAppend]
-  omega
+  refine ⟨mid,_,p,hits,z,term,g,pre.append e,bg,bounds,?_,ms,fun c hc => e.keep _ (maskDefs c hc),hz,hz ▸ wit,pp,ll,rr,sem,?_,?_,?_⟩
+  · have z := (buildWord (pairWords (hitWord w shift z (hits 1)) (hitWord w shift z (hits 2))) z).size
+    omega
+  · exact parentMask.transport e.keep (Nat.le_refl _) (Nat.le_refl _)
+  · intro b
+    exact (childMasks b).transport e.keep (Nat.le_refl _) (Nat.le_refl _)
+  · rw [Emission.costAppend]
+    omega
 
 
 /-- One nonpivoted row system shares the exact same child hit ID, then
@@ -117,15 +125,18 @@ theorem emitUnpivotedSplitTerm (ws : List Nat) (s : Affine.Summary)
     (small : ∀ j ∈ ws, j < base) (hf : Bounded base f) (w : Nat) (fits : s.free+1 < w) :
     let cap := rectangleCap [(Affine.advance s).rows]
     ∃ mid m, ∃ p : Circuit base mid, ∃ hit z : Fin mid, ∃ term : SplitCount m w,
-      ∃ g, ∃ e : Emission f g, Bounded m g ∧ base ≤ m ∧ m ≤ base+ws.length*(5*cap)+cap+11*w ∧
+      ∃ g, ∃ e : Emission f g, Bounded m g ∧ base ≤ m ∧ mid ≤ m ∧ m ≤ base+ws.length*(5*cap)+cap+11*w ∧
       (∀ c ∈ p.output [], c ∈ g) ∧ z.val = zero.val ∧ term.Witness g zero.val ∧
       term.parent.raw = (hitWord w (Affine.advance s).free z hit).raw ∧
       term.left.raw = (hitWord w s.free z hit).raw ∧ term.right.raw = (hitWord w s.free z hit).raw ∧
       (∀ v, v truth.val = true → v zero.val = false →
         p.evaluate v hit.val = Affine.holds (Affine.advance s).rows (ws.map v) ∧
         ∀ b : Bool, p.evaluate v hit.val = Affine.holds s.rows (b :: ws.map v)) ∧
+      RowMask g base mid ws (Affine.advance s).rows truth.val zero.val hit.val ∧
+      (∀ b : Bool, RowMask g base mid ws (s.rows.map (fun e => Affine.restrict e b))
+        truth.val zero.val hit.val) ∧
       e.cost ≤ ws.length*(5*cap)+cap+cap*(cap+1)+11*w+(2*w)*((77*w+21)*4)+2*w := by
-  obtain ⟨mid,p,hit,z,h,pre,bh,ms,maskDefs,seed,pc,sem,gates,eqs⟩ :=
+  obtain ⟨mid,p,hit,z,h,pre,bh,ms,maskDefs,seed,pc,sem,parentMask,childMasks,gates,eqs⟩ :=
     emitUnpivotedBoundaryTerm ws s hp truth zero hz small hf w fits
   let a := hitWord w s.free z hit
   let par := hitWord w (Affine.advance s).free z hit
@@ -135,8 +146,13 @@ theorem emitUnpivotedSplitTerm (ws : List Nat) (s : Affine.Summary)
     have y := q.size
     omega
   obtain ⟨term,g,e,bg,pp,ll,rr,wit,ec⟩ := emitWeightedSplitWitness par a a z h bh gates eqs
-  refine ⟨mid,q.finish,p,hit,z,term,g,pre.append e,bg,bounds,ms,fun c hc => e.keep _ (maskDefs c hc),seed,seed ▸ wit,pp,ll,rr,sem,?_⟩
-  rw [Emission.costAppend]
-  omega
+  refine ⟨mid,q.finish,p,hit,z,term,g,pre.append e,bg,bounds,?_,ms,fun c hc => e.keep _ (maskDefs c hc),seed,seed ▸ wit,pp,ll,rr,sem,?_,?_,?_⟩
+  · have sz := q.size
+    omega
+  · exact parentMask.transport e.keep (Nat.le_refl _) (Nat.le_refl _)
+  · intro b
+    exact (childMasks b).transport e.keep (Nat.le_refl _) (Nat.le_refl _)
+  · rw [Emission.costAppend]
+    omega
 
 end HittingXor.ER

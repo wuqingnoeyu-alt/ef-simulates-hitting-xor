@@ -134,6 +134,35 @@ def multiCoords (ws : List Nat) (rows : Fin r → Affine.Equation)
   List.ofFn fun j : Fin ws.length =>
     (ws[j.val],multiBits choose (fun i => (rows i).bits[j.val]?.getD false))
 
+/-- The addressed coordinates of one actual equation, in scan order. -/
+def rowCoordinates (ws : List Nat) (e : Affine.Equation) : List (Nat × Bool) :=
+  List.ofFn fun j : Fin ws.length => (ws[j.val],e.bits[j.val]?.getD false)
+
+def rowSeed (truth zeroId : Nat) (e : Affine.Equation) : Nat :=
+  if e.rhs then truth else zeroId
+
+theorem multiCoordsForRow (ws : List Nat) (rows : Fin r → Affine.Equation)
+    (choose : Fin q → Fin r → Bool) (i : Fin r) :
+    ((multiCoords ws rows choose).map fun x => (x.1,x.2 (sharedTerm q i))) =
+      rowCoordinates ws (rows i) := by
+  apply List.ext_getElem (by simp [multiCoords,rowCoordinates])
+  intro j h₁ h₂
+  simp [multiCoords,rowCoordinates,List.getElem_ofFn]
+
+theorem rowCoordinatesCons (ws : List Nat) (input : Nat) (e : Affine.Equation) (choice : Bool) :
+    rowCoordinates (input::ws) e = (input,Affine.head e) :: rowCoordinates ws (Affine.restrict e choice) := by
+  unfold rowCoordinates
+  rw [List.ofFn_succ]
+  obtain ⟨bits,rhs⟩ := e
+  cases bits with
+  | nil => simp [Affine.head,Affine.restrict,Affine.tail]
+  | cons b bits => simp [Affine.head,Affine.restrict,Affine.tail]
+
+theorem rowSeedUnit {f : Cnf} (truth zeroId : Nat) (e : Affine.Equation)
+    (one : [(truth,true)] ∈ f) (zeroUnit : [(zeroId,false)] ∈ f) :
+    [(rowSeed truth zeroId e,e.rhs)] ∈ f := by
+  cases h : e.rhs <;> simp [rowSeed,h,one,zeroUnit]
+
 private theorem memberMultiCoords (ws : List Nat) (rows : Fin r → Affine.Equation)
     (choose : Fin q → Fin r → Bool) (x : SharedCoordinate (r+q*(r+1)))
     (h : x ∈ multiCoords ws rows choose) :

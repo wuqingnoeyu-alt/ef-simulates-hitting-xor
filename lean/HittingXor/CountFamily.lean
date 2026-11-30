@@ -25,15 +25,22 @@ def SourceCountTerm.Valid (t : SourceCountTerm b w) (f : Cnf) (ws : List Nat)
   t.count.right.raw = (hitWord w s.free t.zero (t.childHit true)).raw ∧
   (∀ v, v truth = true → v zeroId = false →
     t.maskNet.evaluate v t.rootHit.val = Affine.holds (Affine.advance s).rows (ws.map v) ∧
-    ∀ bit : Bool, t.maskNet.evaluate v (t.childHit bit).val = Affine.holds s.rows (bit :: ws.map v))
+    ∀ bit : Bool, t.maskNet.evaluate v (t.childHit bit).val = Affine.holds s.rows (bit :: ws.map v)) ∧
+  RowMask f t.start t.finish ws (Affine.advance s).rows truth zeroId t.rootHit.val ∧
+  (∀ bit : Bool, RowMask f t.start t.finish ws (s.rows.map (fun e => Affine.restrict e bit))
+    truth zeroId (t.childHit bit).val)
 
 theorem SourceCountTerm.retain (t : SourceCountTerm b w) (le : b ≤ k) (e : Emission f g)
     (h : t.Valid f ws s truth zeroId) : (t.up le).Valid g ws s truth zeroId := by
-  obtain ⟨wit,z,defs,p,l,r,sem⟩ := h
-  refine ⟨t.count.retain le e wit,z,fun c hc => e.keep _ (defs c hc),?_,?_,?_,sem⟩
+  obtain ⟨wit,z,defs,p,l,r,sem,parentMask,childMasks⟩ := h
+  refine ⟨t.count.retain le e wit,z,fun c hc => e.keep _ (defs c hc),?_,?_,?_,sem,?_,?_⟩
   · simpa only [SourceCountTerm.up,SplitCount.up,WidthWord.rawUp] using p
   · simpa only [SourceCountTerm.up,SplitCount.up,WidthWord.rawUp] using l
   · simpa only [SourceCountTerm.up,SplitCount.up,WidthWord.rawUp] using r
+
+  · exact parentMask.transport e.keep (Nat.le_refl _) (Nat.le_refl _)
+  · intro b'
+    exact (childMasks b').transport e.keep (Nat.le_refl _) (Nat.le_refl _)
 
 /-- Exact per-term conservative budgets, using only row count, prefix
     depth, bit width, and the source projection's pivot. -/
@@ -59,35 +66,38 @@ theorem emitStageSplitTerm (ws : List Nat) (s : Affine.Summary)
     (small : ∀ j ∈ ws, j < base) (hf : Bounded base f) (w : Nat)
     (childFits : s.free < w) (parentFits : (Affine.advance s).free < w) :
     ∃ k, ∃ t : SourceCountTerm k w, ∃ g, ∃ e : Emission f g, Bounded k g ∧
-      base ≤ k ∧ k ≤ base + sourceTermGates ws.length w s ∧
+      base ≤ k ∧ t.start = base ∧ t.finish ≤ k ∧ k ≤ base + sourceTermGates ws.length w s ∧
       t.Valid g ws s truth.val zero.val ∧ e.cost ≤ sourceTermCost ws.length w s := by
   cases hp : Affine.pivot s.rows with
   | none =>
     have up : s.free+1 < w := by simpa [Affine.advance,hp] using parentFits
-    obtain ⟨mid,k,p,hit,z,out,g,e,bg,leb,sz,defs,zz,wit,a,b,c,sem,cost⟩ :=
+    obtain ⟨mid,k,p,hit,z,out,g,e,bg,leb,midLe,sz,defs,zz,wit,a,b,c,sem,parentMask,childMasks,cost⟩ :=
       emitUnpivotedSplitTerm ws s hp truth zero hZero small hf w up
     let term : SourceCountTerm k w := ⟨base,mid,p,hit,fun _ => hit,z,out⟩
-    exact ⟨k,term,g,e,bg,leb,by simpa [sourceTermGates,hp,Nat.add_assoc] using sz,
-      ⟨wit,zz,defs,a,b,c,sem⟩,by simpa [sourceTermCost,hp] using cost⟩
+    exact ⟨k,term,g,e,bg,leb,rfl,midLe,by simpa [sourceTermGates,hp,Nat.add_assoc] using sz,
+      ⟨wit,zz,defs,a,b,c,sem,parentMask,childMasks⟩,by simpa [sourceTermCost,hp] using cost⟩
   | some pivot =>
     obtain ⟨hm,hd⟩ := Affine.pivotSome hp
     obtain ⟨i,hi,same⟩ := List.mem_iff_getElem.mp hm
     let ix : Fin s.rows.length := ⟨i,hi⟩
     have head : Affine.head s.rows[ix.val] = true := by change Affine.head s.rows[i] = true; rw [same]; exact hd
-    obtain ⟨mid,k,p,hits,z,out,g,e,bg,leb,sz,defs,zz,wit,a,b,c,sem,cost⟩ :=
+    obtain ⟨mid,k,p,hits,z,out,g,e,bg,leb,midLe,sz,defs,zz,wit,a,b,c,sem,parentMask,childMasks,cost⟩ :=
       emitPivotSplitTerm ws s.rows ix head truth zero hTruth hZero small hf w s.free childFits
     let term : SourceCountTerm k w :=
       ⟨base,mid,p,hits 0,fun bit => hits (branchTag bit),z,out⟩
     have rootEq : (Affine.advance s).rows = s.rows.map (Affine.eliminate s.rows[ix.val]) := by
       rw [show s.rows[ix.val] = pivot from same]
       simp [Affine.advance,hp]
-    refine ⟨k,term,g,e,bg,leb,by simpa [sourceTermGates,hp,Nat.add_assoc] using sz,
-      ⟨wit,zz,defs,?_,b,c,?_⟩,by simpa [sourceTermCost,hp] using cost⟩
+    refine ⟨k,term,g,e,bg,leb,rfl,midLe,by simpa [sourceTermGates,hp,Nat.add_assoc] using sz,
+      ⟨wit,zz,defs,?_,b,c,?_,?_,childMasks⟩,by simpa [sourceTermCost,hp] using cost⟩
     · simpa [term,Affine.advance,hp] using a
     · intro v a b
       rw [rootEq]
       exact sem v a b
 
+
+    · rw [rootEq]
+      exact parentMask
 
 /-- Exactly one emitted term for each source summary, in source order. -/
 inductive SourceCountTerms (f : Cnf) (ws : List Nat) (truth zeroId : Nat) :
@@ -129,20 +139,26 @@ theorem emitStageSplitTerms (ws : List Nat) (ss : List Affine.Summary)
     (fits : ∀ s ∈ ss, s.free < w ∧ (Affine.advance s).free < w) :
     ∃ k, ∃ ts : List (SourceCountTerm k w), ∃ g, ∃ e : Emission f g,
       Bounded k g ∧ base ≤ k ∧ k ≤ base+(ss.map (sourceTermGates ws.length w)).sum ∧
+      (∀ t ∈ ts, base ≤ t.start ∧ t.finish ≤ k) ∧
       SourceCountTerms g ws truth.val zero.val ss ts ∧
       e.cost ≤ (ss.map (sourceTermCost ws.length w)).sum := by
   induction ss generalizing base f with
-  | nil => exact ⟨base,[],f,.nil,hf,Nat.le_refl _,by simp,.nil,by simp [Emission.cost]⟩
+  | nil => exact ⟨base,[],f,.nil,hf,Nat.le_refl _,by simp,by simp,.nil,by simp [Emission.cost]⟩
   | cons s ss ih =>
-    obtain ⟨m,t,h,first,bh,lm,ms,v,c⟩ := emitStageSplitTerm ws s truth zero hTruth hZero small hf w
+    obtain ⟨m,t,h,first,bh,lm,start,endLe,ms,v,c⟩ := emitStageSplitTerm ws s truth zero hTruth hZero small hf w
       (fits s (List.mem_cons_self ..)).1 (fits s (List.mem_cons_self ..)).2
-    obtain ⟨k,ts,g,e,bg,lk,ks,vt,ec⟩ :=
+    obtain ⟨k,ts,g,e,bg,lk,ks,ranges,vt,ec⟩ :=
       ih (wordUp lm truth) (wordUp lm zero) (first.keep _ hTruth) (first.keep _ hZero)
         (fun j hj => Nat.lt_of_lt_of_le (small j hj) lm) bh
         (fun x hx => fits x (List.mem_cons_of_mem _ hx))
-    refine ⟨k,t.up lk::ts,g,first.append e,bg,by omega,?_,.cons (t.retain lk e v) vt,?_⟩
+    refine ⟨k,t.up lk::ts,g,first.append e,bg,by omega,?_,?_,.cons (t.retain lk e v) vt,?_⟩
     · simp only [List.map_cons,List.sum_cons]
       omega
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl|hx
+      · exact ⟨by simp [SourceCountTerm.up,start],Nat.le_trans endLe lk⟩
+      · have h := ranges x hx
+        exact ⟨Nat.le_trans lm h.1,h.2⟩
     · simp only [List.map_cons,List.sum_cons,Emission.costAppend]
       omega
 
@@ -167,6 +183,7 @@ theorem emitCertificateBoundary (cert : Affine.Certificate n original) (ws : Lis
     ∃ k, ∃ ts : List (SourceCountTerm k w), ∃ sums : SplitCount k w, ∃ g, ∃ e : Emission f g,
       Bounded k g ∧ base ≤ k ∧
       k ≤ base+(src.map (sourceTermGates ws.length w)).sum+11*w+src.length*(121*w) ∧
+      (∀ t ∈ ts, base ≤ t.start ∧ t.finish ≤ k) ∧
       SourceCountTerms g ws truth.val zero.val src ts ∧ sums.Witness g zero.val ∧
       (∀ i, CountRippleFold g base k zero.val (ts.map (fun t => (t.count.side i).raw))
         (List.replicate w zero.val) (sums.side i).raw) ∧
@@ -181,7 +198,7 @@ theorem emitCertificateBoundary (cert : Affine.Certificate n original) (ws : Lis
     have p := stageFreeLe n (u+1) rs
     rw [stagePlanParent]
     omega
-  obtain ⟨m,ts,h,terms,bh,mb,ms,vt,tc⟩ :=
+  obtain ⟨m,ts,h,terms,bh,mb,ms,masks,vt,tc⟩ :=
     emitStageSplitTerms ws src truth zero hTruth hZero small hf w fit
   let count := ts.map SourceCountTerm.count
   have witness (s : SplitCount m w) (hs : s ∈ count) : s.Witness h zero.val := by
@@ -193,9 +210,13 @@ theorem emitCertificateBoundary (cert : Affine.Certificate n original) (ws : Lis
   rw [ct] at ks fc
   let rk : m ≤ k := by omega
   let updated := ts.map (fun t => t.up rk)
-  refine ⟨k,updated,final,g,terms.append fold,bg,by omega,?_,vt.retain rk fold,fw,?_,?_⟩
+  refine ⟨k,updated,final,g,terms.append fold,bg,by omega,?_,?_,vt.retain rk fold,fw,?_,?_⟩
   · change k ≤ base+(src.map (sourceTermGates ws.length w)).sum+11*w+src.length*(121*w)
     omega
+  · intro x hx
+    obtain ⟨t,ht,rfl⟩ := List.mem_map.mp hx
+    have h := masks t ht
+    exact ⟨h.1,Nat.le_trans h.2 rk⟩
   · intro i
     simpa [updated,count,List.map_map,Function.comp_def,SourceCountTerm.up] using (each i).widen mb (Nat.le_refl _)
   · rw [Emission.costAppend]

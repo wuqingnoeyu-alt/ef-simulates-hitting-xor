@@ -297,6 +297,9 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
           p.evaluate v (hits 0).val = Affine.holds (rs.map (Affine.eliminate rs[pivot.val])) (ws.map v) ∧
           ∀ b : Bool, p.evaluate v (hits (branchTag b)).val = Affine.holds rs (b :: ws.map v)) ∧
         (∀ c ∈ p.output [], c ∈ out) ∧
+        RowMask out base mid ws (rs.map (Affine.eliminate rs[pivot.val])) truth.val zero.val (hits 0).val ∧
+        (∀ b : Bool, RowMask out base mid ws (rs.map (fun e => Affine.restrict e b))
+          truth.val zero.val (hits (branchTag b)).val) ∧
         (let expected := hitWord width shift z (hits 0)
          let add := buildWord (pairWords (hitWord width shift z (hits 1)) (hitWord width shift z (hits 2))) z
          (∀ c ∈ add.circuit.output [], c ∈ out) ∧
@@ -309,7 +312,7 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
   let k := rs.length
   let r := 3*k
   let jobs := 2*k+1
-  obtain ⟨mid,p,hits,sel,g,e,sz,bg,ec,maskDefs,lo,hi,apart,union,sem⟩ :=
+  obtain ⟨mid,p,hits,sel,g,e,sz,bg,ec,maskDefs,lo,hi,apart,union,sem,parentMask,childMasks⟩ :=
     emitPivotPairStage ws rs pivot pHead truth zero truthUnit zeroUnit small hf
   have grow : base ≤ mid := by
     have cost := p.emitCost hf
@@ -329,7 +332,7 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
   let after : Emission (q.circuit.output g) out := .batch tr .nil
   let total := e.append ((q.circuit.emit bg).append after)
   refine ⟨mid,q.finish,p,q.circuit,hits,z,sum,out,total,arena,?_,?_,
-    (fun v h1 h0 => ⟨(sem v h1 h0).1,(sem v h1 h0).2.1⟩),?_,?_⟩
+    (fun v h1 h0 => ⟨(sem v h1 h0).1,(sem v h1 h0).2.1⟩),?_,?_,?_,?_⟩
   · change mid ≤ base+ws.length*(5*r)+r at sz
     change _ ≤ base+ws.length*(5*r)+r+11*width
     omega
@@ -342,6 +345,9 @@ theorem emitPivotBoundaryTerm (ws : List Nat) (rs : Affine.System) (pivot : Fin 
       3*(k*(k+1))+110*k+28+11*width+(2*width)*((77*width+21)*16)
     omega
   · exact fun c hc => after.keep _ (q.circuit.keep _ _ (maskDefs c hc))
+  · exact parentMask.transport (fun c hc => after.keep _ (q.circuit.keep _ _ hc)) (Nat.le_refl _) (Nat.le_refl _)
+  · intro bb
+    exact (childMasks bb).transport (fun c hc => after.keep _ (q.circuit.keep _ _ hc)) (Nat.le_refl _) (Nat.le_refl _)
   · refine ⟨fun c hc => after.keep _ (q.circuit.outputMonotone (fun _ h => by simp at h) c hc),rfl,rfl,rfl,rfl,?_⟩
     intro i bit
     apply keep _ (eqs i bit)
@@ -370,13 +376,16 @@ theorem emitUnpivotedBoundaryTerm (ws : List Nat) (s : Affine.Summary)
         (∀ v, v truth.val = true → v zero.val = false →
           p.evaluate v hit.val = Affine.holds (Affine.advance s).rows (ws.map v) ∧
           ∀ b : Bool, p.evaluate v hit.val = Affine.holds s.rows (b::ws.map v)) ∧
+        RowMask g base mid ws (Affine.advance s).rows truth.val zero.val hit.val ∧
+        (∀ b : Bool, RowMask g base mid ws (s.rows.map (fun e => Affine.restrict e b))
+          truth.val zero.val hit.val) ∧
         (∀ c ∈ q.circuit.output [], c ∈ g) ∧
         (∀ i : Fin width, EqIn g
           (q.sum[i.val]'(by rw [q.count,pairWordsSize]; exact i.isLt)).val
           (target.ids[i.val]'(by rw [target.length]; exact i.isLt)).val) := by
   dsimp only
   let cap := rectangleCap [(Affine.advance s).rows]
-  obtain ⟨mid,p,hit,g,e,bg,midSize,maskDefs,cost,shift,sem⟩ := emitNoPivotMask ws s noPivot truth zero small hf
+  obtain ⟨mid,p,hit,g,e,bg,midSize,maskDefs,cost,shift,sem,parentMask,childMasks⟩ := emitNoPivotMask ws s noPivot truth zero small hf
   have start := p.emitCost hf
   have grow : base ≤ mid := by omega
   let z := wordUp grow zero
@@ -389,7 +398,7 @@ theorem emitUnpivotedBoundaryTerm (ws : List Nat) (s : Affine.Summary)
   let total := e.append ((q.circuit.emit bg).append after)
   have qs : q.finish = mid+11*width := by simpa only [pairWordsSize] using q.size
   refine ⟨mid,p,hit,z,out,total,arena,?_,
-    fun c hc => after.keep _ (q.circuit.keep _ _ (maskDefs c hc)),rfl,?_,sem,?_,?_⟩
+    fun c hc => after.keep _ (q.circuit.keep _ _ (maskDefs c hc)),rfl,?_,sem,?_,?_,?_,?_⟩
   · change q.finish ≤ base+ws.length*(5*cap)+cap+11*width
     change mid ≤ base+ws.length*(5*cap)+cap at midSize
     omega
@@ -400,6 +409,9 @@ theorem emitUnpivotedBoundaryTerm (ws : List Nat) (s : Affine.Summary)
     change e.cost ≤ ws.length*(5*cap)+cap+cap*(cap+1) at cost
     change _ ≤ ws.length*(5*cap)+cap+cap*(cap+1)+11*width+(2*width)*((77*width+21)*4)
     omega
+  · exact parentMask.transport (fun c hc => after.keep _ (q.circuit.keep _ _ hc)) (Nat.le_refl _) (Nat.le_refl _)
+  · intro bb
+    exact (childMasks bb).transport (fun c hc => after.keep _ (q.circuit.keep _ _ hc)) (Nat.le_refl _) (Nat.le_refl _)
   · intro c hc
     exact after.keep _ (q.circuit.outputMonotone (fun _ h => by simp at h) _ hc)
   · intro i bit

@@ -10,7 +10,7 @@ private def liftWire' (le : n ≤ m) (i : Fin n) : Fin m :=
 inductive RowAndDefined (f : Cnf) (root : Nat) : List Nat → Nat → Prop
   | nil : RowAndDefined f root [] root
   | cons {x tail out : Nat} {xs : List Nat} :
-      RowAndDefined f root xs tail →
+      RowAndDefined f root xs tail → tail < out →
       [(out,true),(tail,false),(x,true)] ∈ f →
       RowAndDefined f root (x::xs) out
 
@@ -18,7 +18,23 @@ theorem RowAndDefined.mono (h : RowAndDefined f root xs out)
     (inc : ∀ c ∈ f, c ∈ g) : RowAndDefined g root xs out := by
   induction h with
   | nil => exact .nil
-  | cons _ h ih => exact .cons ih (inc _ h)
+  | cons _ before h ih => exact .cons ih before (inc _ h)
+
+theorem RowAndDefined.keepArena (h : RowAndDefined f root xs out)
+    (keep : ∀ c ∈ f, (∀ a ∈ c, a.1 < n) → c ∈ g)
+    (rows : ∀ x ∈ xs, x < n) (last : out < n) : RowAndDefined g root xs out := by
+  induction h with
+  | nil => exact .nil
+  | @cons x mid out xs prior before defn ih =>
+    have small : mid < n := Nat.lt_trans before last
+    have xsmall : x < n := rows _ (List.mem_cons_self ..)
+    refine .cons (ih (fun y hy => rows y (List.mem_cons_of_mem _ hy)) small) before (keep _ defn ?_)
+    intro a ha
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at ha
+    rcases ha with rfl|rfl|rfl
+    · exact last
+    · exact small
+    · exact xsmall
 
 /-- Build the conjunction of the original selected row constraints and
     derive each projection from its fresh AND definitions. -/
@@ -78,7 +94,7 @@ theorem emitRowAndDefined (terms : List (Fin n)) (root : Fin n) :
       generalize xs.all (fun l => !rho l.val) = z
       cases k <;> cases e <;> cases z <;> rfl
     · change RowAndDefined out root.val (x.val :: xs.map Fin.val) mid
-      apply RowAndDefined.cons (oldDef.mono (fun c hc => v.keep _ (inc _ hc)))
+      apply RowAndDefined.cons (oldDef.mono (fun c hc => v.keep _ (inc _ hc))) tail.isLt
       apply v.keep
       apply u.keep
       change [(mid,true),(tail.val,false),(x.val,true)] ∈ ext mid a b ++ p.output f
@@ -146,7 +162,7 @@ theorem RowAndDefined.derive (h : RowAndDefined f root xs out) (guards : Clause)
     let a := (root,true)::guards
     exact ⟨a::f,.weak (b := a) one (by intro l hl; simpa [a] using Or.inl (List.mem_singleton.mp hl)) .nil,
       List.mem_cons_self ..,by simp [Trace.cost]⟩
-  | @cons x tail out xs c defn ih =>
+  | @cons x tail out xs c _ defn ih =>
     obtain ⟨g,t,positive,tc⟩ := ih (fun w hw => zeros w (List.mem_cons_of_mem _ hw))
     obtain ⟨k,u,hm,uc⟩ := guardedAndPositive guards tail x out positive
       (t.keep _ (zeros x (List.mem_cons_self ..))) (t.keep _ defn)

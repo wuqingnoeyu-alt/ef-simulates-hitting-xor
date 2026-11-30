@@ -170,7 +170,7 @@ theorem emitTrackedParity (xs : List (SharedCoordinate r))
   | cons x xs ih =>
     obtain ⟨j,mask⟩ := x
     let j' : Fin n := ⟨j,bounded _ (List.mem_cons_self ..)⟩
-    obtain ⟨mid,p,next,sz,fresh,ev,avail⟩ := sharedParityColumn seed j' mask
+    obtain ⟨mid,p,next,sz,fresh,ev,avail,_⟩ := sharedParityColumn seed j' mask
     obtain ⟨g,t,inv,tc⟩ := emitSharedRules seed j' mask rules prior
       (preserve _ (List.mem_cons_self ..)) p next sz fresh ev avail
     obtain ⟨h,u,uInv,uc⟩ := emitTrackBatch p seed next j' mask sz fresh ev avail tracks phase small

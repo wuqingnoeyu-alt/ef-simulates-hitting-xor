@@ -154,6 +154,16 @@ private def deniedFromTrail (out : GateEvaluations f c us) (hm : l ∈ us) (hd :
       exact ⟨⟨prior.val.blockers, prior.val.source, fun x hx =>
         (prior.val.blocked x hx).imp_right (List.mem_cons_of_mem u)⟩,prior.property⟩
 
+/-- Close an implication once its denied conclusion occurs on a checked
+    gate propagation trail. -/
+theorem GateEvaluations.close (p : GateEvaluations f c us) (seen : lit ∈ us) (denied : lit ∈ c) :
+    ∃ g, ∃ t : Trace f g, c ∈ g ∧ t.cost ≤ 7*us.length+10 := by
+  let r := deniedFromTrail p seen denied
+  obtain ⟨g,t,mem,cost⟩ := rupResolution p.trail r.val
+  have a := p.linearBudget
+  have b := r.property
+  exact ⟨g,t,mem,by omega⟩
+
 /-- For a local assignment, generate the cut leaf from actual gate
     definitions when the propagation contradicts a literal of the goal.
     Only newly allocated wires can witness the final conflict. -/

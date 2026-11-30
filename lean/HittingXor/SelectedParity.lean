@@ -157,7 +157,7 @@ theorem emitSelectedParity (ws : List Nat) (rows : Fin r → Affine.Equation)
     · apply fixedPreserve
       simpa using zero j
     · exact stepPreserve choose (fun k => (rows k).bits[j.val]?.getD false) i
-  obtain ⟨m,p,last,sz,ev,g,u,h,uc⟩ := emitSharedParity xs hb seed rules prior hp
+  obtain ⟨m,p,last,sz,ev,_,g,u,h,uc⟩ := emitSharedParity xs hb seed rules prior hp
   obtain ⟨a,v,inc,vc⟩ := t.rebase (p.output f) (p.keep _)
   obtain ⟨out,z,lastIn,zc⟩ := u.rebase a (p.outputSub _ _ _ v.keep inc)
   have nr : rules.length = r+2 := by simp [rules,contradictionRules]

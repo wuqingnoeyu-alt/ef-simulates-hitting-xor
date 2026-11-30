@@ -5,6 +5,25 @@ import HittingXor.TraceArena
 
 namespace HittingXor.ER
 
+/-- The concrete conjunction and its row paths, indexed by source equation
+    order. The interval bounds newly introduced parity gates. -/
+structure RowMask (f : Cnf) (lo hi : Nat) (ws : List Nat) (rs : Affine.System)
+    (truth zeroId hit : Nat) : Prop where
+  lines : ∃ ids : Fin rs.length → Nat,
+    (∀ i, ids i < hi) ∧
+    (∀ i, ParityLaneScan f lo hi (rowSeed truth zeroId rs[i.val])
+      (rowCoordinates ws rs[i.val]) (ids i)) ∧
+    RowAndDefined f truth (List.ofFn ids) hit ∧
+    (∀ i, [(hit,false),(ids i,false)] ∈ f)
+
+theorem RowMask.transport (r : RowMask f lo hi ws rs truth zero hit)
+    (keep : ∀ c ∈ f, c ∈ g) (low : lo' ≤ lo) (high : hi ≤ hi') :
+    RowMask g lo' hi' ws rs truth zero hit := by
+  obtain ⟨ids,range,scans,defn,proj⟩ := r.lines
+  exact ⟨⟨ids,fun i => Nat.lt_of_lt_of_le (range i) high,
+    fun i => (scans i).transport keep low high,defn.mono keep,fun i => keep _ (proj i)⟩⟩
+
+set_option maxRecDepth 1024 in
 /-- Compile a family of affine tests onto actual addressed row and hit
     wires, using existing shared truth and false units. Padding is only
     for addressing; no padded row is inserted in the hit conjunction. -/
@@ -22,7 +41,9 @@ theorem emitStageMasks (ws : List Nat) (flats : List Affine.System)
       ∃ g, ∃ t : Trace (p.output f) g,
         Bounded m g ∧ t.cost ≤ flats.length*(cap*(cap+1)) ∧
         (∀ j i, i ∈ rectangleGroup flats j →
-          [((hits j).val,false),((lanes (sharedTerm 0 i)).val,false)] ∈ g) := by
+          [((hits j).val,false),((lanes (sharedTerm 0 i)).val,false)] ∈ g) ∧
+        (∀ j : Fin flats.length,
+          RowMask g base m ws flats[j.val] truth.val zero.val (hits j).val) := by
   dsimp only
   let cap := rectangleCap flats
   let r := flats.length*cap
@@ -35,7 +56,7 @@ theorem emitStageMasks (ws : List Nat) (flats : List Affine.System)
     obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp h
     simp only [xs,multiCoords,List.getElem_ofFn]
     exact small _ (List.getElem_mem _)
-  obtain ⟨mid,p,next,sz,ev,g,t,_,tc⟩ :=
+  obtain ⟨mid,p,next,sz,ev,frames,g,t,_,tc⟩ :=
     emitSharedParity (f := f) xs hx seed [] (by simp) (by simp)
   have ge : base ≤ mid := by omega
   let terms : Fin flats.length → List (Fin mid) := fun i =>
@@ -43,8 +64,8 @@ theorem emitStageMasks (ws : List Nat) (flats : List Affine.System)
   have bound (i : Fin flats.length) : (terms i).length ≤ cap := by
     simp only [terms,List.length_map,rectangleGroup,List.length_ofFn]
     exact rectangleCapBound _ _ (List.getElem_mem _)
-  obtain ⟨m,q,hits,up,bs,hh,out,u,pr,uc⟩ :=
-    emitHitFamily (f := p.output f) terms (wordUp ge truth) cap bound
+  obtain ⟨m,q,hits,up,bs,hh,out,u,defs,pr,uc⟩ :=
+    emitHitFamilyDefined (f := p.output f) terms (wordUp ge truth) cap bound
   let all := p.thenDo q
   let lanes : Wiring (r+0*(r+1)) m := fun i => wordUp up (next i)
   have rew : all.output f = q.output (p.output f) := p.outputThen q f
@@ -57,7 +78,7 @@ theorem emitStageMasks (ws : List Nat) (flats : List Affine.System)
     rcases hl with rfl | rfl
     · exact (hits j).isLt
     · exact (lanes (sharedTerm 0 i)).isLt
-  refine ⟨m,all,lanes,hits,by omega,?_,?_,out',rew.symm ▸ vtr,range,?_,lastBound⟩
+  refine ⟨m,all,lanes,hits,by omega,?_,?_,out',rew.symm ▸ vtr,range,?_,lastBound,?_⟩
   · have count : xs.length = ws.length := by simp [xs,multiCoords]
     rw [count,Nat.zero_mul,Nat.add_zero] at sz
     change m ≤ base+ws.length*(5*(flats.length * rectangleCap flats))+flats.length*cap
@@ -94,6 +115,37 @@ theorem emitStageMasks (ws : List Nat) (flats : List Affine.System)
         (h.symm ▸ t : Trace x z).cost = t.cost := by cases h; rfl
     rw [e rew vtr,vc]
     exact uc
+
+  · intro j
+    let selected : Affine.System := flats[j.val]'j.isLt
+    let id (i : Fin selected.length) := (next (sharedTerm 0 (flatRowIndex flats j i))).val
+    have used (i : Fin selected.length) : id i < mid := (next _).isLt
+    have mdef (a : Clause) (ha : a ∈ p.output []) : a ∈ out' := by
+      have keepP : a ∈ p.output f := p.outputMonotone (fun _ h => by simp at h) a ha
+      apply keep _ (u.keep _ (q.keep _ _ keepP))
+      have bnd := p.outputBound (f := []) (by simp [Bounded])
+      exact fun l hl => Nat.lt_of_lt_of_le (bnd a ha l hl) up
+    refine ⟨⟨id,fun i => Nat.lt_of_lt_of_le (used i) up,?_,?_,?_⟩⟩
+    · intro i
+      let r := flatRowIndex flats j i
+      have h := frames (sharedTerm 0 r)
+      rw [show ((xs.map fun x => (x.1,x.2 (sharedTerm 0 r)))) = rowCoordinates ws (rows r) from
+        multiCoordsForRow ws rows choose r] at h
+      have e : (seed (sharedTerm 0 r)).val = rowSeed truth.val zero.val (rows r) := by
+        simp only [seed,bits,multiBitsTerm,rowSeed]
+        cases (rows r).rhs <;> rfl
+      rw [e,show rows r = selected[i.val]'i.isLt from rectangleRead flats j i] at h
+      exact h.transport mdef (Nat.le_refl _) up
+    · have eq : (terms j).map Fin.val = List.ofFn id := by
+        apply List.ext_getElem (by simp [terms,rectangleGroup,selected])
+        intro i a b
+        simp [terms,rectangleGroup,id,List.getElem_ofFn]
+      rw [← eq]
+      exact (defs j).keepArena keep (fun x hx => by
+        obtain ⟨w,_,rfl⟩ := List.mem_map.mp hx; exact Nat.lt_of_lt_of_le w.isLt up) (hits j).isLt
+    · intro i
+      exact lastBound j _ (List.mem_iff_getElem.mpr ⟨i.val,by simpa only [rectangleGroup,List.length_ofFn] using i.isLt,
+        by simp [rectangleGroup,List.getElem_ofFn]⟩)
 
 private theorem tallyUpper {α : Type} (f : α → Bool) (xs : List α) :
     Affine.tally f xs ≤ xs.length := by
@@ -143,7 +195,7 @@ theorem emitCountStage (ws : List Nat) (flats : List Affine.System) (unknown wid
   have nproj : projected.length = flats.length := by simp [projected,nplan]
   have inside (j : Nat) (hj : j ∈ ws.reverse) : j < base :=
     small _ (List.mem_reverse.mp hj)
-  obtain ⟨mid,p,_,hits,le,up,sem,g,t,bg,tc,_⟩ := emitStageMasks ws.reverse projected
+  obtain ⟨mid,p,_,hits,le,up,sem,g,t,bg,tc,_,_⟩ := emitStageMasks ws.reverse projected
     inside truth zero hf
   let jup (j : Fin flats.length) : Fin projected.length := ⟨j.val,by rw [nproj]; exact j.isLt⟩
   let stage (j : Fin flats.length) := Affine.stagePlan (ws.length+unknown) unknown flats[j.val]

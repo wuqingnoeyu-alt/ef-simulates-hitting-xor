@@ -78,6 +78,8 @@ theorem emitAffineRulesScan (ws : List Nat) (rows : Fin r → Affine.Equation)
       m = base+ws.length*(5*r) ∧
       (∀ v, v truth.val = true → v zero.val = false → ∀ i,
         p.evaluate v (w (sharedTerm 0 i)).val = Affine.deficit (rows i) (ws.map v)) ∧
+      (∀ i, ParityLaneScan (p.output []) base m (rowSeed truth.val zero.val (rows i))
+        (rowCoordinates ws (rows i)) (w (sharedTerm 0 i)).val) ∧
       ∃ g, ∃ t : Trace (p.output f) g, Bounded m g ∧
         t.cost ≤ 8*rules.length+ws.length*(rules.length*(128*(35*r+21))) ∧
         (∀ q ∈ rules, q.Holds g w) := by
@@ -97,7 +99,7 @@ theorem emitAffineRulesScan (ws : List Nat) (rows : Fin r → Affine.Equation)
     obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp h
     refine ⟨⟨j,by simpa [xs,multiCoords] using hj⟩,?_⟩
     simp [xs,multiCoords,List.getElem_ofFn]
-  obtain ⟨m,p,w,len,ev,h,steps,all,sc⟩ := emitSharedParity xs
+  obtain ⟨m,p,w,len,ev,frames,h,steps,all,sc⟩ := emitSharedParity xs
     (fun x hx => by
       obtain ⟨j,rfl⟩ := xsPoint x hx
       exact small _ (List.getElem_mem j.isLt))
@@ -108,7 +110,7 @@ theorem emitAffineRulesScan (ws : List Nat) (rows : Fin r → Affine.Equation)
   obtain ⟨stem,u,inc,uc⟩ := init.rebase (p.output f) (p.keep f)
   obtain ⟨out,z,last,zc⟩ := steps.rebase stem (p.outputSub f g stem u.keep inc)
   obtain ⟨final,proof,bound,price,keep⟩ := (u.thenDo z).keepArena (p.outputBound hf)
-  refine ⟨m,p,w,?_,?_,final,proof,bound,?_,?_⟩
+  refine ⟨m,p,w,?_,?_,?_,final,proof,bound,?_,?_⟩
   · simpa [xs,multiCoords] using len
   · intro v hOne hZero i
     rw [ev,multiTermScan]
@@ -118,6 +120,14 @@ theorem emitAffineRulesScan (ws : List Nat) (rows : Fin r → Affine.Equation)
     rw [b]
     unfold Affine.deficit Affine.bx
     cases a : (rows i).rhs <;> cases b : Affine.dot (rows i).bits (ws.map v) <;> rfl
+  · intro i
+    have h := frames (sharedTerm 0 i)
+    rw [show ((xs.map fun x => (x.1,x.2 (sharedTerm 0 i)))) = rowCoordinates ws (rows i) from
+      multiCoordsForRow ws rows pick i] at h
+    have eq : (seed (sharedTerm 0 i)).val = rowSeed truth.val zero.val (rows i) := by
+      simp only [seed,bits,multiBitsTerm,rowSeed]
+      cases (rows i).rhs <;> rfl
+    rwa [eq] at h
   · rw [price,Trace.costThen,uc,zc]
     have hx : xs.length = ws.length := by simp [xs,multiCoords]
     simpa only [hx,Nat.zero_mul,Nat.add_zero] using Nat.add_le_add ic sc
@@ -149,7 +159,7 @@ theorem emitAffineLinkScan (ws : List Nat) (rows : Fin r → Affine.Equation)
            ((w (sharedTerm 0 l.original)).val,bit),
            ((w (sharedTerm 0 l.pivot)).val,true)] ∈ g) := by
   let rules := links.map RowLink.rule
-  obtain ⟨m,p,w,sz,sem,g,t,bound,cost,inv⟩ :=
+  obtain ⟨m,p,w,sz,sem,_,g,t,bound,cost,inv⟩ :=
     emitAffineRulesScan ws rows rules truth zero hTruth hFalse small hf
       (fun q hq => by
         obtain ⟨l,hl,rfl⟩ := List.mem_map.mp hq
@@ -635,6 +645,8 @@ theorem emitPivotPairRows (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.l
       (∀ v, v truth.val = true → v zero.val = false → ∀ i,
         p.evaluate v (w (sharedTerm 0 i)).val =
           Affine.deficit (splitRows rs rs[pivot.val] i) (ws.map v)) ∧
+      (∀ i, ParityLaneScan (p.output []) base m (rowSeed truth.val zero.val (splitRows rs rs[pivot.val] i))
+        (rowCoordinates ws (splitRows rs rs[pivot.val] i)) (w (sharedTerm 0 i)).val) ∧
       ∃ g, ∃ t : Trace (p.output f) g, Bounded m g ∧
         t.cost ≤ 8*jobs+ws.length*(jobs*(128*(35*r+21))) ∧
         (∀ (i : Fin k) (b bit : Bool),
@@ -680,13 +692,13 @@ theorem emitPivotPairRows (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.l
       simp [matrix,a,b,Affine.restrict]
     · apply RowLink.preserve
       simpa [matrix,RowLink.coherent,splitLink] using pivotCoeff rs[pivot.val] rs[i.val] side j.val
-  obtain ⟨m,p,w,sz,sem,g,t,bg,tc,all⟩ :=
+  obtain ⟨m,p,w,sz,sem,frames,g,t,bg,tc,all⟩ :=
     emitAffineRulesScan ws matrix rules truth zero hTruth hFalse small hf seedOK colOK
   have ruleLen : rules.length = 2*k+1 := by
     simp only [rules,List.length_cons,List.length_append,rrules,List.length_ofFn]
     omega
   rw [ruleLen] at tc
-  refine ⟨m,p,w,sz,sem,g,t,bg,tc,?_,fun bit => antiRuleClauses a b w
+  refine ⟨m,p,w,sz,sem,frames,g,t,bg,tc,?_,fun bit => antiRuleClauses a b w
     (all anti (List.mem_cons_self ..)) bit⟩
   intro i side bit
   have hm : (splitLink rs pivot i side).rule ∈ rrules side :=
@@ -770,12 +782,15 @@ theorem emitPivotPairStage (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
         (∀ v, v truth.val = true → v zero.val = false →
           p.evaluate v (hits 0).val = Affine.holds (rs.map (Affine.eliminate rs[pivot.val])) (ws.map v) ∧
           (∀ b : Bool, p.evaluate v (hits (branchTag b)).val = Affine.holds rs (b :: ws.map v)) ∧
-          p.evaluate v selector.val = Affine.residual rs[pivot.val] (ws.map v)) := by
+          p.evaluate v selector.val = Affine.residual rs[pivot.val] (ws.map v)) ∧
+        RowMask g base m ws (rs.map (Affine.eliminate rs[pivot.val])) truth.val zero.val (hits 0).val ∧
+        (∀ b : Bool, RowMask g base m ws (rs.map (fun e => Affine.restrict e b))
+          truth.val zero.val (hits (branchTag b)).val) := by
   dsimp only
   let k := rs.length
   let r := 3*k
   let jobs := 2*k+1
-  obtain ⟨mid,rows,ids,sz,sem,g,scan,bg,sc,link,anti⟩ :=
+  obtain ⟨mid,rows,ids,sz,sem,frames,g,scan,bg,sc,link,anti⟩ :=
     emitPivotPairRows ws rs pivot pHead truth zero hTruth hFalse small hf
   have le : base ≤ mid := by omega
   let root := wordUp le truth
@@ -846,7 +861,40 @@ theorem emitPivotPairStage (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
       simp only [List.mem_cons,List.not_mem_nil,or_false] at ha
     all_goals rcases ha with rfl | rfl | rfl
     all_goals first | exact outWire.isLt | exact (hits 0).isLt | exact (sel false).isLt
-  refine ⟨m,all,hits,sel false,out,total,?_,arena,?_,?_,?_,?_,?_,?_,?_⟩
+  have physical (tag : Fin 3) (adapt : Affine.Equation → Affine.Equation)
+      (agree : ∀ i : Fin k, splitRows rs rs[pivot.val] (splitLane tag i) = adapt rs[i.val]) :
+      RowMask out base m ws (rs.map adapt) truth.val zero.val (hits tag).val := by
+    let idx (i : Fin (rs.map adapt).length) : Fin k := ⟨i.val,by simpa [k] using i.isLt⟩
+    let wire (i : Fin (rs.map adapt).length) := (row tag (idx i)).val
+    have low (i : Fin (rs.map adapt).length) : wire i < m :=
+      Nat.lt_of_lt_of_le (row tag (idx i)).isLt grow
+    have defsIn (c : Clause) (hc : c ∈ rows.output []) : c ∈ out := by
+      have a : c ∈ rows.output f := rows.outputMonotone (fun _ h => by simp at h) c hc
+      have b : c ∈ g := scan.keep _ a
+      exact tail.keep _ (hitCircuit.keep _ _ b)
+    refine ⟨⟨wire,low,?_,?_,?_⟩⟩
+    · intro i
+      have h := frames (splitLane tag (idx i))
+      rw [agree] at h
+      simpa [wire,row,idx,root,wordUp] using h.transport defsIn (Nat.le_refl _) grow
+    · have shape : (lists tag).map Fin.val = List.ofFn wire := by
+        apply List.ext_getElem (by simp [lists,k])
+        intro i a b
+        simp [lists,wire,idx]
+      rw [← shape]
+      exact (defs tag).keepArena (fun c hc hb => keep _ (closure.keep _ (lr.keep _ hc)) hb)
+        (fun x hx => by obtain ⟨w,_,rfl⟩ := List.mem_map.mp hx; exact Nat.lt_of_lt_of_le w.isLt grow)
+        (hits tag).isLt
+    · intro i
+      apply keep _ (closure.keep _ (lr.keep _ (proj tag (row tag (idx i)) (by
+        apply List.mem_iff_getElem.mpr
+        exact ⟨i.val,by simp [lists,idx,k]; exact (idx i).isLt,by simp [lists,idx]⟩))))
+      intro a ha
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at ha
+      rcases ha with rfl|rfl
+      · exact (hits tag).isLt
+      · exact low i
+  refine ⟨m,all,hits,sel false,out,total,?_,arena,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · change m ≤ base+ws.length*(5*r)+r
     change mid = base+ws.length*(5*r) at sz
     omega
@@ -923,6 +971,11 @@ theorem emitPivotPairStage (ws : List Nat) (rs : Affine.System) (pivot : Fin rs.
       rw [e,Affine.evalCons]
       simp [Affine.bx,w]
 
+  · exact physical 0 (Affine.eliminate rs[pivot.val]) (splitRows_parent rs rs[pivot.val])
+  · intro b
+    exact physical (branchTag b) (fun e => Affine.restrict e b)
+      (fun i => splitRows_child rs rs[pivot.val] i b)
+
 /-- In the no-pivot case the restricted rows of both children coincide
     exactly. A single physical hit wire therefore serves all three terms;
     only the parent term's power-of-two weight changes. -/
@@ -937,17 +990,20 @@ theorem emitNoPivotMask (ws : List Nat) (s : Affine.Summary)
       (Affine.advance s).free = s.free+1 ∧
       (∀ v, v truth.val = true → v zero.val = false →
         p.evaluate v hit.val = Affine.holds (Affine.advance s).rows (ws.map v) ∧
-        ∀ b : Bool, p.evaluate v hit.val = Affine.holds s.rows (b::ws.map v)) := by
+        ∀ b : Bool, p.evaluate v hit.val = Affine.holds s.rows (b::ws.map v)) ∧
+      RowMask g base m ws (Affine.advance s).rows truth.val zero.val hit.val ∧
+      (∀ b : Bool, RowMask g base m ws (s.rows.map (fun e => Affine.restrict e b))
+        truth.val zero.val hit.val) := by
   dsimp only
   let projected := Affine.advance s
   let targets := [projected.rows]
-  obtain ⟨m,p,_,hits,_,size,sem,g,t,arena,tc,_⟩ :=
+  obtain ⟨m,p,_,hits,_,size,sem,g,t,arena,tc,_,masks⟩ :=
     emitStageMasks ws targets small truth zero hf
   let idx : Fin targets.length := ⟨0,by simp [targets]⟩
   let stage : Emission (p.output f) g := .batch t .nil
   have bs : m ≤ base+ws.length*(5*rectangleCap targets)+rectangleCap targets := by
     simpa only [targets,List.length_cons,List.length_nil,Nat.zero_add,Nat.one_mul] using size
-  refine ⟨m,p,hits idx,g,(p.emit hf).append stage,arena,bs,?_,?_,?_,?_⟩
+  refine ⟨m,p,hits idx,g,(p.emit hf).append stage,arena,bs,?_,?_,?_,?_,?_,?_⟩
   · intro c hc
     exact stage.keep _ (p.outputMonotone (fun _ h => by simp at h) _ hc)
   · have pc := p.emitCost hf
@@ -968,5 +1024,15 @@ theorem emitNoPivotMask (ws : List Nat) (s : Affine.Summary)
     have z := Affine.stagePlanStep s (ws.map v)
     rw [hp] at z
     exact same.trans (z.2 b).symm
+
+  · exact masks idx
+  · intro b
+    have same : (Affine.advance s).rows = s.rows.map (fun e => Affine.restrict e b) := by
+      simp [Affine.advance,hp]
+      intro e he
+      have hd := Affine.pivotNone hp e he
+      cases b <;> simp [Affine.restrict,hd]
+    rw [← same]
+    exact masks idx
 
 end HittingXor.ER
