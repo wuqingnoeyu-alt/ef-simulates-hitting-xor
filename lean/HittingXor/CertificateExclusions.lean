@@ -118,7 +118,9 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     ∃ m, ∃ p : Circuit (n+2) m, ∃ hits : Wiring cert.flats.length m,
       (∀ v, v n = true → v (n+1) = false → ∀ i : Fin cert.flats.length,
         p.evaluate v (hits i).val = Affine.holds cert.flats[i.val] (Affine.valWord n v)) ∧
-      ∃ g, ∃ e : Emission f g,
+      ∃ g, ∃ e : Emission f g, Bounded m g ∧ [(n,true)] ∈ g ∧ [(n+1,false)] ∈ g ∧
+        (∀ i : Fin cert.flats.length, RowMask g (n+2) m (List.range n) cert.flats[i.val]
+          n (n+1) (hits i).val) ∧
         (∀ i j : Fin cert.flats.length, i.val < j.val →
           [((hits i).val,false),((hits j).val,false)] ∈ g) ∧
         (∀ i, [((hits i).val,false)] ∈ g) ∧
@@ -226,7 +228,7 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     unfold oneCoordinate
     rw [List.getElem_ofFn]
     rfl
-  obtain ⟨m,p,hits,_,sem,g,e,hjobs,ec⟩ := emitCanonicalTargets (f := f) ws rowData group atoms jobs apart
+  obtain ⟨m,p,hits,_,sem,g,e,bg,one,zero,mask,hjobs,ec⟩ := emitCanonicalTargets (f := f) ws rowData group atoms jobs apart
     rawBound (fun i => by simp [atomRow,litRow,atoms]) atomMask (fun i => rangeSingle n _ (rawBound i))
     cap (fun i => by
       simp only [group,rectangleGroup,List.length_ofFn]
@@ -268,19 +270,26 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     have a0 : t0.cost ≤ (src i).length := by simpa [ls] using tc0
     have b0 : (src i).length ≤ M := widthBound _ (link i).1
     omega)
+  obtain ⟨final,u,bu,uc,keep⟩ := t.keepArena bg
   have pairBound : q0 ≤ k*k := flatPairsLength k
-  refine ⟨b,q0+b,bBound,Nat.add_le_add_right pairBound b,m,p,hits,?_,out,e.append (.batch t .nil),?_,?_,?_⟩
+  refine ⟨b,q0+b,bBound,Nat.add_le_add_right pairBound b,m,p,hits,?_,final,e.append (.batch u .nil),
+    bu,u.keep _ one,u.keep _ zero,?_,?_,?_,?_⟩
   · intro v one zero i
     rw [sem v one zero i,groupEq,allRawCoordinates]
+  · intro i
+    have h := (mask i).transport u.keep (Nat.le_refl _) (Nat.le_refl _)
+    simpa only [groupEq,ws] using h
   · intro i j h
     obtain ⟨d,hd,he⟩ := List.mem_iff_getElem.mp ((memFlatPairs i j).2 h)
     let w : Fin q0 := ⟨d,hd⟩
     have eq : onPair w = (i,j) := he
     have ht := hjobs (Fin.castAdd b w)
     simp [jobs,Fin.addCases_left,targetDenial,eq] at ht
-    exact t.keep _ ht
+    exact u.keep _ ht
   · intro i
-    exact inc _ (List.mem_iff_getElem.mpr ⟨i.val,by simp [cs,k,i.isLt],by simp [cs]⟩)
+    have h : [((hits i).val,false)] ∈ out :=
+      inc _ (List.mem_iff_getElem.mpr ⟨i.val,by simp [cs,k,i.isLt],by simp [cs]⟩)
+    exact keep _ h (by intro d hd; rw [List.mem_singleton.mp hd]; exact (hits i).isLt)
 
   · have clen : cs.length = k := by simp [cs]
     have wlen : ws.length = n := List.length_range _
@@ -288,7 +297,8 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     rw [wlen,allLen] at ec
     simp only [cap,show rectangleCap all = rectangleCap cert.flats from capEq] at ec
     rw [Emission.costAppend]
-    change e.cost+(t.cost+0) ≤ exclusionBudget n k (rectangleCap cert.flats) b (q0+b) M
+    change e.cost+(u.cost+0) ≤ exclusionBudget n k (rectangleCap cert.flats) b (q0+b) M
+    rw [uc]
     unfold exclusionBudget
     dsimp only
     omega
@@ -332,7 +342,7 @@ example : ∃ m, ∃ hits : Wiring 2 m, ∃ g, ∃ _ : Emission rawRegression g,
     intro c hc l hl
     simp only [rawRegression,List.mem_cons,List.not_mem_nil,or_false] at hc
     rcases hc with rfl | rfl <;> obtain rfl := List.mem_singleton.mp hl <;> decide
-  obtain ⟨_,_,_,_,m,_,hits,_,g,e,pairs,units,_⟩ := emitCertificateExclusions cert bounded 1 (by
+  obtain ⟨_,_,_,_,m,_,hits,_,g,e,_,_,_,_,pairs,units,_⟩ := emitCertificateExclusions cert bounded 1 (by
     intro c hc
     simp only [rawRegression,List.mem_cons,List.not_mem_nil,or_false] at hc
     rcases hc with rfl | rfl <;> decide)

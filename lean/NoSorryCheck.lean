@@ -421,3 +421,15 @@ import HittingXor
 #print axioms HittingXor.ER.emitAdaptiveBoundaryChain
 #print axioms HittingXor.ER.CapRipple.replayZeroCap
 #print axioms HittingXor.ER.CapRipple.replayLeafBelow
+#print axioms HittingXor.ER.guardedHitCongruenceTwoPins
+#print axioms HittingXor.ER.RowMask.sameRows
+#print axioms HittingXor.ER.pullBackHitPair
+#print axioms HittingXor.ER.slicedRowsLength
+#print axioms HittingXor.ER.sliceHolds
+#print axioms HittingXor.ER.slicesApart
+#print axioms HittingXor.ER.SourceCountTerms.validAt
+#print axioms HittingXor.ER.emitPulledBackExclusions
+#print axioms HittingXor.ER.emitLeafSourceExclusions
+#print axioms HittingXor.ER.emitSourceLeafBelow
+#print axioms HittingXor.ER.emitTerminalBelow
+#print axioms HittingXor.ER.emitSourceNonOverflow

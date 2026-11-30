@@ -65,3 +65,4 @@ import HittingXor.CapBoundary
 import HittingXor.LeafPhysical
 import HittingXor.AdaptiveChain
 import HittingXor.LeafCap
+import HittingXor.SourceLeaf

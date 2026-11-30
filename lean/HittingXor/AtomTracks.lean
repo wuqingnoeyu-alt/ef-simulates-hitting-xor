@@ -161,23 +161,25 @@ theorem emitTrackedParity (xs : List (SharedCoordinate r))
     ∃ m, ∃ p : Circuit n m, ∃ last : Wiring r m,
       m = n+xs.length*(5*r) ∧
       (∀ v i, p.evaluate v (last i).val = sharedScan v i (v (seed i).val) xs) ∧
+      (∀ i, ParityLaneScan (p.output []) n m (seed i).val
+        (xs.map fun x => (x.1,x.2 i)) (last i).val) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
         (∀ q ∈ rules, q.Holds g last) ∧
         (∀ a ∈ tracks, a.Holds g last (a.scan (phase a) xs)) ∧ t.cost ≤ xs.length*budget := by
   dsimp only
   induction xs generalizing n f phase with
-  | nil => exact ⟨n,.stop,seed,by simp,by intros; rfl,_,.nil,prior,preTrack,by simp [Trace.cost]⟩
+  | nil => exact ⟨n,.stop,seed,by simp,by intros; rfl,fun _ => .nil,_,.nil,prior,preTrack,by simp [Trace.cost]⟩
   | cons x xs ih =>
     obtain ⟨j,mask⟩ := x
     let j' : Fin n := ⟨j,bounded _ (List.mem_cons_self ..)⟩
-    obtain ⟨mid,p,next,sz,fresh,ev,avail,_⟩ := sharedParityColumn seed j' mask
+    obtain ⟨mid,p,next,sz,fresh,ev,avail,frames⟩ := sharedParityColumn seed j' mask
     obtain ⟨g,t,inv,tc⟩ := emitSharedRules seed j' mask rules prior
       (preserve _ (List.mem_cons_self ..)) p next sz fresh ev avail
     obtain ⟨h,u,uInv,uc⟩ := emitTrackBatch p seed next j' mask sz fresh ev avail tracks phase small
       (support _ (List.mem_cons_self ..)) preTrack
     obtain ⟨head,v,inc,vc⟩ := u.rebase g t.keep
     have hb (x : SharedCoordinate r) (hx : x ∈ xs) := bounded x (List.mem_cons_of_mem _ hx)
-    obtain ⟨m,q,last,sz',ev',out,z,inv',track',zc⟩ := ih
+    obtain ⟨m,q,last,sz',ev',traceFrames,out,z,inv',track',zc⟩ := ih
       (fun x hx => by have := hb x hx; omega) next
       (fun rule mem row bad => v.keep _ (inv rule mem row bad))
       (fun x hx => preserve x (List.mem_cons_of_mem _ hx))
@@ -190,13 +192,21 @@ theorem emitTrackedParity (xs : List (SharedCoordinate r))
     obtain ⟨final,B,bInc,bc⟩ := z.rebase stem (q.outputSub _ _ _ A.keep aInc)
     let all := p.thenDo q
     have eq : all.output f = defs := p.outputThen q f
-    refine ⟨m,all,last,?_,?_,final,eq.symm ▸ A.thenDo B,
+    refine ⟨m,all,last,?_,?_,?_,final,eq.symm ▸ A.thenDo B,
       fun rule hr row bad => bInc _ (inv' rule hr row bad),
       fun a ha b => bInc _ (track' a ha b),?_⟩
     · simp only [List.length_cons,Nat.add_mul,Nat.one_mul]; omega
     · intro v i
       rw [show all.evaluate v = q.evaluate (p.evaluate v) from p.evaluateThen q v,ev',ev]
       exact sharedScanCongr i _ xs (fun x hx => p.evaluateBelow v (hb x hx))
+    · intro i
+      change ParityLaneScan (all.output []) n m (seed i).val
+        ((j,mask i)::(xs.map fun x => (x.1,x.2 i))) (last i).val
+      rw [show all.output [] = q.output (p.output []) from p.outputThen q []]
+      have up : mid ≤ m := by omega
+      have low : n ≤ mid := by omega
+      exact .cons ((frames i).transport (q.keep _) (Nat.le_refl _) up)
+        ((traceFrames i).transport (q.outputMonotone (fun _ h => by simp at h)) low (Nat.le_refl _))
     · have castCost (x y : Cnf) (h : x = y) (t : Trace y final) :
           (h.symm ▸ t : Trace x final).cost = t.cost := by cases h; rfl
       rw [castCost _ _ eq,Trace.costThen,ac,bc,Trace.costThen,vc]

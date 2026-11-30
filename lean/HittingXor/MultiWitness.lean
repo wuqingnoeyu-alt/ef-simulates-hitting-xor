@@ -204,6 +204,8 @@ theorem emitMultiParityTracked (ws : List Nat) (rows : Fin r → Affine.Equation
     ∃ m, ∃ p : Circuit n m, ∃ last : Wiring k m,
       m = n+ws.length*(5*k) ∧
       (∀ v i, p.evaluate v (last i).val = sharedScan v i (v (seed i).val) (multiCoords ws rows choose)) ∧
+      (∀ i : Fin r, ParityLaneScan (p.output []) n m (seed (sharedTerm q i)).val
+        (rowCoordinates ws (rows i)) (last (sharedTerm q i)).val) ∧
       ∃ g, ∃ t : Trace (p.output f) g,
         (∀ j, MultiFacts g last choose terminal j) ∧
         (∀ a ∈ tracks, a.Holds g last (a.scan false (multiCoords ws rows choose))) ∧
@@ -246,7 +248,7 @@ theorem emitMultiParityTracked (ws : List Nat) (rows : Fin r → Affine.Equation
       (ha : a ∈ tracks) (mask : x.2 a.lane = true) : x.1 = a.input := by
     obtain ⟨j,rfl⟩ := memberMultiCoords ws rows choose x hx
     exact supp j a ha mask
-  obtain ⟨m,p,last,sz,sem,g,t,h,tracked,tc⟩ := emitTrackedParity xs bdd seed rules
+  obtain ⟨m,p,last,sz,sem,frames,g,t,h,tracked,tc⟩ := emitTrackedParity xs bdd seed rules
     (fun rule hr row bad => y.keep _ (prior rule hr row bad)) invariant
     tracks (fun _ => false) small support atoms
   obtain ⟨stem,u,inc,uc⟩ := (s.thenDo y).rebase (p.output f) (p.keep _)
@@ -259,7 +261,12 @@ theorem emitMultiParityTracked (ws : List Nat) (rows : Fin r → Affine.Equation
     apply fromEmbed j
     intro row bad
     exact final _ (h _ ((networkCases choose terminal _).2 ⟨j,l,mem,rfl⟩) row bad)
-  refine ⟨m,p,last,by simpa [width] using sz,sem,out,u.thenDo v,?_,(fun a ha b => final _ (tracked a ha b)),?_⟩
+  refine ⟨m,p,last,by simpa [width] using sz,sem,?_,out,u.thenDo v,?_,(fun a ha b => final _ (tracked a ha b)),?_⟩
+  · intro i
+    have path := frames (sharedTerm q i)
+    rw [show (xs.map fun x => (x.1,x.2 (sharedTerm q i))) = rowCoordinates ws (rows i) from
+      multiCoordsForRow ws rows choose i] at path
+    exact path
   · intro j
 
     let z := prefixLane r 0 (Nat.zero_le _)
@@ -290,7 +297,7 @@ theorem emitMultiParity (ws : List Nat) (rows : Fin r → Affine.Equation)
       ∃ g, ∃ t : Trace (p.output f) g,
         (∀ j, MultiFacts g last choose terminal j) ∧
         t.cost ≤ 8*jobs+ws.length*(jobs*(128*(35*k+21))) := by
-  obtain ⟨m,p,last,sz,sem,g,t,facts,_,cost⟩ :=
+  obtain ⟨m,p,last,sz,sem,_,g,t,facts,_,cost⟩ :=
     emitMultiParityTracked ws rows choose terminal bounded seed units rhs zero []
       (by simp) (by simp) (by simp)
   exact ⟨m,p,last,sz,sem,g,t,facts,by simpa using cost⟩

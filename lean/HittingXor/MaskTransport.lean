@@ -83,19 +83,19 @@ theorem AlignedWires.guardedSymm (h : AlignedWires (GuardedWireEq f conds) xs ys
 
 /-- Once the corresponding deficit rows are aligned, both directions
     of the hit equality follow on the *existing* conjunction outputs. -/
-theorem guardedHitCongruence (conds : Clause) (root a b : Nat)
-    (one : [(root,true)] ∈ f)
-    (left : RowAndDefined f root xs a)
-    (right : RowAndDefined f root ys b)
+theorem guardedHitCongruenceTwoPins (conds : Clause) (lroot rroot a b : Nat)
+    (leftOne : [(lroot,true)] ∈ f) (rightOne : [(rroot,true)] ∈ f)
+    (left : RowAndDefined f lroot xs a)
+    (right : RowAndDefined f rroot ys b)
     (lproj : ∀ x ∈ xs, [(a,false),(x,false)] ∈ f)
     (rproj : ∀ y ∈ ys, [(b,false),(y,false)] ∈ f)
     (rows : AlignedWires (GuardedWireEq f conds) xs ys) :
     ∃ g, ∃ t : Trace f g, GuardedWireEq g conds a b ∧
       t.cost ≤ 5+ys.length*(6*conds.length+22)+xs.length*(6*conds.length+24) := by
-  obtain ⟨mid,t,forward,tc⟩ := guardedHitForward conds root a b one right lproj rows
+  obtain ⟨mid,t,forward,tc⟩ := guardedHitForward conds rroot a b rightOne right lproj rows
   obtain ⟨mid',u,swapped,uc⟩ := (rows.mono (fun _ _ h => h.keep t)).guardedSymm
   let front := t.thenDo u
-  obtain ⟨out,v,backward,vc⟩ := guardedHitForward conds root b a (front.keep _ one)
+  obtain ⟨out,v,backward,vc⟩ := guardedHitForward conds lroot b a (front.keep _ leftOne)
     (left.mono front.keep) (fun y hy => front.keep _ (rproj y hy)) swapped
   let target := conds ++ [(a,true),(b,false)]
   let finish : Trace out (target::out) := .weak (b := target) backward
@@ -110,6 +110,17 @@ theorem guardedHitCongruence (conds : Clause) (root a b : Nat)
     rw [show xs.length*(6*conds.length+24) = xs.length*(6*conds.length+22)+xs.length*2 by
       rw [← Nat.mul_add]]
     omega
+
+theorem guardedHitCongruence (conds : Clause) (root a b : Nat)
+    (one : [(root,true)] ∈ f)
+    (left : RowAndDefined f root xs a)
+    (right : RowAndDefined f root ys b)
+    (lproj : ∀ x ∈ xs, [(a,false),(x,false)] ∈ f)
+    (rproj : ∀ y ∈ ys, [(b,false),(y,false)] ∈ f)
+    (rows : AlignedWires (GuardedWireEq f conds) xs ys) :
+    ∃ g, ∃ t : Trace f g, GuardedWireEq g conds a b ∧
+      t.cost ≤ 5+ys.length*(6*conds.length+22)+xs.length*(6*conds.length+24) :=
+  guardedHitCongruenceTwoPins conds root root a b one one left right lproj rproj rows
 
 /-- Use a template's already-present extension axioms to propagate a
     fully assigned input through the mapped circuit. IDs need not match
