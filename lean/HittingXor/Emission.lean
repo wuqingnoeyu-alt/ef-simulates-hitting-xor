@@ -34,6 +34,22 @@ theorem Emission.costExact (p : Emission f g) (q : Refutation g) :
   | truth _ _ ih => simp [close, cost, Refutation.steps, ih, Nat.add_assoc]
   | batch t _ ih => simp [close, cost, Trace.closeSteps, ih, Nat.add_assoc]
 
+/-- Splice checked emissions without re-emitting their earlier steps. -/
+def Emission.append (p : Emission f g) (q : Emission g h) : Emission f h :=
+  match p with
+  | .nil => q
+  | .gate fr a b rest => .gate fr a b (rest.append q)
+  | .truth fr rest => .truth fr (rest.append q)
+  | .batch t rest => .batch t (rest.append q)
+
+theorem Emission.costAppend (p : Emission f g) (q : Emission g h) :
+    (p.append q).cost = p.cost+q.cost := by
+  induction p with
+  | nil => simp [append,cost]
+  | gate _ _ _ _ ih => simp [append,cost,ih,Nat.add_assoc]
+  | truth _ _ ih => simp [append,cost,ih,Nat.add_assoc]
+  | batch _ _ ih => simp [append,cost,ih,Nat.add_assoc]
+
 /-- In the emitted context, a cover and the linked-clause exclusion units
     suffice to construct the tail refutation, with one step per flat. -/
 theorem finishEmission (p : Emission f g) (alternatives : List Nat)

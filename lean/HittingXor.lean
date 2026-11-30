@@ -30,3 +30,4 @@ import HittingXor.ParityGates
 import HittingXor.ParityJoin
 import HittingXor.AffineChain
 import HittingXor.DisjointSubconflict
+import HittingXor.FlatConflict

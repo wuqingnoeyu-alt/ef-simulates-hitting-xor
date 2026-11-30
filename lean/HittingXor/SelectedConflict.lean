@@ -127,7 +127,7 @@ theorem emitSelectedConflict (ws : List Nat) (rows : Fin r → Affine.Equation)
       ∃ g, ∃ t : Trace (p.output f) g,
         [(hit.val,false)] ∈ g ∧
         t.cost ≤ 8*(r+2)+ws.length*((r+2)*(128*(35*(2*r+1)+21)))+r*(r+1)+19*r+2 := by
-  let bits := chainBits (fun i => (rows i).rhs)
+  let bits := chainBits (fun _ => true) (fun i => (rows i).rhs)
   let seed : Wiring (2*r+1) n := fun i => if bits i then hi else lo
   have unit (i : Fin (2*r+1)) : [((seed i).val,bits i)] ∈ f := by
     unfold seed
@@ -135,7 +135,8 @@ theorem emitSelectedConflict (ws : List Nat) (rows : Fin r → Affine.Equation)
     | false => simpa [e] using zeroBit
     | true => simpa [e] using oneBit
   obtain ⟨mid,p,last,sz,ev,g,t,first,lastUnit,step,tc⟩ :=
-    emitSelectedParity ws rows bounded seed unit one zero
+    emitSelectedParity ws rows (fun _ => true) true bounded seed unit
+      (by simpa using one) (by intro j; simpa using zero j)
   let ts := List.ofFn (fun i : Fin r => last (termLane i))
   have tsMem (i : Fin r) : last (termLane i) ∈ ts := by
     apply List.mem_iff_getElem.mpr
@@ -155,7 +156,7 @@ theorem emitSelectedConflict (ws : List Nat) (rows : Fin r → Affine.Equation)
     flipped _ (List.mem_map.mpr ⟨_,tsMem i,rfl⟩)
   obtain ⟨final,tail,denied,dc⟩ :=
     closeSharedContradiction hit.val w (flip.keep _ (preserve _ first)) (flip.keep _ (preserve _ lastUnit)) term
-      (fun i => flip.keep _ (preserve _ (step i)))
+      (fun i => flip.keep _ (preserve _ (by simpa [pickedTerm] using step i)))
   let defs := q.output (p.output f)
   let all := p.thenDo q
   have eq : all.output f = defs := p.outputThen q f
@@ -172,7 +173,7 @@ theorem emitSelectedConflict (ws : List Nat) (rows : Fin r → Affine.Equation)
         p.evaluate v (last (termLane i)).val = Affine.deficit (rows i) (ws.map v) := by
       rw [ev,witnessTermScan]
       have hr : v (seed (termLane i)).val = (rows i).rhs := by
-        have he : bits (termLane i) = (rows i).rhs := chainBitsTerm _ i
+        have he : bits (termLane i) = (rows i).rhs := chainBitsTerm _ _ i
         simp only [seed,he]
         cases hh : (rows i).rhs with
         | false => simpa [hh] using vl

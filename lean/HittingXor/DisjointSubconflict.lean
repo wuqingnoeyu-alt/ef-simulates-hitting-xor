@@ -62,7 +62,7 @@ private theorem prefixSelection (rs : Affine.System) (picks : List Bool)
         exact (prefixCons x _ value _ (Nat.le_refl _)).trans
           (congrArg (xor (value x)) (ih ps))
 
-private theorem bitAdd (a b : List Bool) (j : Nat) :
+theorem bitAdd (a b : List Bool) (j : Nat) :
     (Affine.addBits a b)[j]?.getD false = xor (a[j]?.getD false) (b[j]?.getD false) := by
   induction j generalizing a b with
   | zero =>
@@ -81,7 +81,7 @@ private theorem bitAdd (a b : List Bool) (j : Nat) :
       | nil => simp [Affine.addBits,xor]
       | cons y ys => simpa [Affine.addBits] using ih xs ys
 
-private theorem getDefaultZero (a : List Bool) (w j : Nat) (hj : j < w)
+theorem getDefaultZero (a : List Bool) (w j : Nat) (hj : j < w)
     (zero : ∀ b ∈ a.take w, b = false) : a[j]?.getD false = false := by
   by_cases h : j < a.length
   · rw [List.getElem?_eq_getElem h]

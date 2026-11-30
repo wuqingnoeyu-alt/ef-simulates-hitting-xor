@@ -97,3 +97,12 @@ import HittingXor
 #print axioms HittingXor.ER.emitSelectedConflict
 #print axioms HittingXor.ER.selectWitnessRowsLength
 #print axioms HittingXor.ER.emitDisjointSubconflict
+#print axioms HittingXor.ER.Emission.costAppend
+#print axioms HittingXor.ER.chainBitsPicked
+#print axioms HittingXor.ER.prefixMasked
+#print axioms HittingXor.ER.emitTwoHits
+#print axioms HittingXor.ER.propagateSelectedZero
+#print axioms HittingXor.ER.emitFlatConflict
+#print axioms HittingXor.ER.emitBooleanSeeds
+#print axioms HittingXor.ER.emitFlatConflictFromCnf
+#print axioms HittingXor.ER.emitFlatEntailmentFromCnf
