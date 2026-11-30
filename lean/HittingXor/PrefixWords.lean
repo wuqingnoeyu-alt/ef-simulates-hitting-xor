@@ -28,15 +28,15 @@ structure WordLayout (base width : Nat) where
 
 def wordUp (h : n ≤ m) (x : Fin n) : Fin m := ⟨x.val, Nat.lt_of_lt_of_le x.isLt h⟩
 
-private def columnInputs (a b c : Fin n) : Wiring 3 n :=
+def wordColumnInputs (a b c : Fin n) : Wiring 3 n :=
   fun i => if i.val = 0 then a else if i.val = 1 then b else c
 
-private theorem colEvaluation (a b c : Fin n) (v : Valuation) :
-    let q := posAdder.instantiate (columnInputs a b c)
+theorem wordColumnEvaluation (a b c : Fin n) (v : Valuation) :
+    let q := posAdder.instantiate (wordColumnInputs a b c)
     (q.circuit.evaluate v (q.outputWires 12).val,
       q.circuit.evaluate v (q.outputWires 13).val) = HittingXor.addBit (v a.val) (v b.val) (v c.val) := by
   dsimp only
-  let w := columnInputs a b c
+  let w := wordColumnInputs a b c
   let val : Valuation := fun i => if h : i < 3 then v (w ⟨i,h⟩).val else false
   have agree : Agree w val v := by intro i; simp [val,i.isLt]
   have hv := posAdder.instantiateEvaluate w agree
@@ -45,7 +45,7 @@ private theorem colEvaluation (a b c : Fin n) (v : Valuation) :
   rw [posAdderBits]
   rfl
 
-private theorem colSize (w : Wiring 3 base) :
+theorem wordColumnSize (w : Wiring 3 base) :
     (posAdder.instantiate w).finish = base+11 := by
   have h := posAdder.instantiateSize w
   omega
@@ -58,14 +58,14 @@ def buildWord (xs : List (Fin base × Fin base)) (carry : Fin base) :
   match xs with
   | [] => ⟨base,.stop,[],carry,rfl,by simp⟩
   | (a,b)::xs =>
-    let w := columnInputs a b carry
+    let w := wordColumnInputs a b carry
     let q := posAdder.instantiate w
-    have up : base ≤ q.finish := by rw [colSize]; omega
+    have up : base ≤ q.finish := by rw [wordColumnSize]; omega
     let ys := xs.map (fun x => (wordUp up x.1,wordUp up x.2))
     let r := buildWord ys (q.outputWires 13)
     have grow : q.finish ≤ r.finish := by rw [r.size]; omega
     ⟨r.finish,q.circuit.thenDo r.circuit,wordUp grow (q.outputWires 12)::r.sum,r.carry,
-      by simp [r.count,ys], by have e : q.finish = base+11 := colSize w; rw [r.size]; simp [ys,Nat.mul_succ]; omega⟩
+      by simp [r.count,ys], by have e : q.finish = base+11 := wordColumnSize w; rw [r.size]; simp [ys,Nat.mul_succ]; omega⟩
 termination_by xs.length
 decreasing_by simp [ys]
 
@@ -84,9 +84,9 @@ theorem buildWordBits (xs : List (Fin base × Fin base)) (carry : Fin base) (v :
     obtain ⟨a,b⟩ := x
     rw [buildWord]
     dsimp only
-    let w := columnInputs a b carry
+    let w := wordColumnInputs a b carry
     let q := posAdder.instantiate w
-    have up : base ≤ q.finish := by rw [colSize]; omega
+    have up : base ≤ q.finish := by rw [wordColumnSize]; omega
     let ys := xs.map (fun x => (wordUp up x.1,wordUp up x.2))
     let r := buildWord ys (q.outputWires 13)
     let v' := q.circuit.evaluate v
@@ -96,7 +96,7 @@ theorem buildWordBits (xs : List (Fin base × Fin base)) (carry : Fin base) (v :
       simp [ys,List.map_map,Function.comp_def,same]
     have rr : ys.map (fun x => v' x.2.val) = xs.map (fun x => v x.2.val) := by
       simp [ys,List.map_map,Function.comp_def,same]
-    have e := colEvaluation a b carry v
+    have e := wordColumnEvaluation a b carry v
     change (v' (q.outputWires 12).val,v' (q.outputWires 13).val) =
       HittingXor.addBit (v a.val) (v b.val) (v carry.val) at e
     have h := buildWordBits ys (q.outputWires 13) v'

@@ -67,6 +67,13 @@ try{
   assert.throws(()=>compile(empty,{flats:[overlap.flats[0]]}),/volume/);
   assert.throws(()=>compile(one.cnf,{flats:[...one.cert.flats.slice(0,1),{clause:2,rows:[{vars:[1],rhs:0}]}]}),/does not falsify/);
   assert.throws(()=>compile('p cnf 1 1\n1 -1 0\n',{flats:[{clause:1,rows:[]}]}),/does not falsify/);
+  const mixed=examples().find(s=>s.name==='four-mixed-pivot-weights');
+  const sameVolumeOverlap=structuredClone(mixed.cert);
+  sameVolumeOverlap.flats[1]=structuredClone(sameVolumeOverlap.flats[0]);
+  assert.throws(()=>compile(mixed.cnf,sameVolumeOverlap),/overlap/);
+  const wrongLink=structuredClone(mixed.cert);
+  wrongLink.flats[0].clause=2;
+  assert.throws(()=>compile(mixed.cnf,wrongLink),/does not falsify/);
   if(!localOnly) {
     const a=compile(one.cnf,one.cert);
     const src=put('original.cnf',a.cnf), dp=put('original.drat',a.drat);
@@ -77,5 +84,5 @@ try{
     assert.ok(!accepted(run(cake,['--CML_HEAP_SIZE=512','--CML_STACK_SIZE=128',weak,lp])),'CakeML accepted LRAT against SAT input');
   }
   if(process.env.BENCHMARK_JSON)fs.writeFileSync(process.env.BENCHMARK_JSON,JSON.stringify(summary,null,2)+'\n');
-  console.log(summary.length+' positive, 6 input rejection checks'+(localOnly?' (local only)':', both independent checkers reject SAT mutation'));
+  console.log(summary.length+' positive, 8 input rejection checks'+(localOnly?' (local only)':', both independent checkers reject SAT mutation'));
 } finally { for(const file of fs.readdirSync(dir))fs.unlinkSync(path.join(dir,file));fs.rmdirSync(dir); }

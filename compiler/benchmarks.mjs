@@ -6,6 +6,18 @@ export function examples() {
   const make=(name,n,clauses,flats,nontrivial=false)=>({name,cnf:'p cnf '+n+' '+clauses.length+'\n'+clauses.map(c=>[...c,0].join(' ')).join('\n')+'\n',cert:{flats},nontrivial});
   out.push(make('zero-vars',0,[[]],[flat([],1),flat([{vars:[],rhs:1}],1)]));
   out.push(make('one-split',1,[[1],[-1]],[flat([row(1,0,1)],1),flat([row(1,1,1)],2)]));
+  // Three differently split quarters and one unsplit quarter. The same
+  // level has both rank-drop and no-rank-drop cases and unequal volumes.
+  const mixed=[];
+  for (const [x,y,mask] of [[0,0,12],[0,1,4],[1,0,8],[1,1,0]]) {
+    const clause=1+2*x+y;
+    for (const rhs of mask ? [0,1] : [0]) {
+      const rs=[row(1,x,4),row(2,y,4)];
+      if(mask)rs.push(row(mask,rhs,4));
+      mixed.push(flat(rs,clause));
+    }
+  }
+  out.push(make('four-mixed-pivot-weights',4,[[1,2],[1,-2],[-1,2],[-1,-2]],mixed,true));
   const matching=[[0,1],[2,4],[3,6],[5,7]];
   function lines(n,dense=false,refine=0) {
     const clauses=[],flats=[];

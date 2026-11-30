@@ -218,3 +218,12 @@ import HittingXor
 #print axioms HittingXor.Affine.stagePlanCount
 #print axioms HittingXor.Affine.stagePlanStep
 #print axioms HittingXor.Affine.activeWidthRegression
+#print axioms HittingXor.ER.wordColumnEvaluation
+#print axioms HittingXor.ER.emitLeafLowCoverFrom
+#print axioms HittingXor.ER.emitLeafLowCover
+#print axioms HittingXor.ER.emitLeafLowColumn
+#print axioms HittingXor.ER.emitLeafClearColumn
+#print axioms HittingXor.ER.emitClearRipple
+#print axioms HittingXor.ER.emitLeafRipple
+#print axioms HittingXor.ER.closeSaturatedLeaf
+#print axioms HittingXor.ER.emitLeafStep

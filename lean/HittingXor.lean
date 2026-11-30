@@ -44,3 +44,4 @@ import HittingXor.PrefixWords
 import HittingXor.PrefixStages
 import HittingXor.PrefixCountGates
 import HittingXor.ProjectionLinks
+import HittingXor.LeafCover
