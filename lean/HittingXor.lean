@@ -21,3 +21,5 @@ import HittingXor.AdderGates
 
 import HittingXor.StateClauses
 import HittingXor.ComparatorGates
+
+import HittingXor.CommutativityGates

@@ -205,4 +205,9 @@ theorem Circuit.premiseLeaf (p : Circuit n k) (v : Valuation) (known : Nat -> Bo
   omega
 
 
+theorem Circuit.evaluateThen (p : Circuit n m) (q : Circuit m k) (v : Valuation) :
+    (p.thenDo q).evaluate v = q.evaluate (p.evaluate v) := by
+  induction p generalizing v with
+  | stop => rfl
+  | gate _ _ _ _ _ ih => exact ih q _
 end HittingXor.ER

@@ -51,3 +51,7 @@ import HittingXor
 #print axioms HittingXor.ER.compareColumnBit
 #print axioms HittingXor.ER.compareEqualFromEarlier
 #print axioms HittingXor.ER.compareReflexiveRun
+#print axioms HittingXor.ER.Circuit.evaluateThen
+#print axioms HittingXor.ER.commuteColumnBits
+#print axioms HittingXor.ER.commuteColumnAdvance
+#print axioms HittingXor.ER.commuteWord
