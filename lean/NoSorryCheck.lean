@@ -418,3 +418,6 @@ import HittingXor
 #print axioms HittingXor.ER.replayLeafAdder
 #print axioms HittingXor.ER.replayLeafFoldFrom
 #print axioms HittingXor.ER.replayLeafFold
+#print axioms HittingXor.ER.emitAdaptiveBoundaryChain
+#print axioms HittingXor.ER.CapRipple.replayZeroCap
+#print axioms HittingXor.ER.CapRipple.replayLeafBelow

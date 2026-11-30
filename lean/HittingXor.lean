@@ -63,3 +63,5 @@ import HittingXor.CapDouble
 import HittingXor.CapBranch
 import HittingXor.CapBoundary
 import HittingXor.LeafPhysical
+import HittingXor.AdaptiveChain
+import HittingXor.LeafCap

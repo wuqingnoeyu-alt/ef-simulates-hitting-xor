@@ -27,7 +27,7 @@ jobs:
           lake update
           lake build
           lake env lean NoSorryCheck.lean | tee axioms.txt
-          test "$(grep -c 'axioms' axioms.txt)" -eq 411
+          test "$(grep -c 'axioms' axioms.txt)" -eq 414
           python3 - <<'PY'
           import re
           from pathlib import Path
