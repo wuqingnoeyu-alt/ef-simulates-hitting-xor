@@ -127,6 +127,22 @@ theorem covers (π : Certificate n f) (x : List Bool) (hl : x.length = n) :
     (fun y hy => hitBound π.flats y n π.disjoint ((memCube n y).mp hy)) hv
     x ((memCube n x).mpr hl)
 
+/-- Pointwise unique coverage gives back the volume field of the certificate. -/
+theorem fullVolumeFromPointwise (n : Nat) (fs : List System)
+    (h : ∀ x, x.length = n → hits fs x = 1) : (fs.map (count n)).sum = 2 ^ n := by
+  have e : count n = fun a => tally (holds a) (cube n) := funext (countCorrect n)
+  rw [e, sumVolumes, ← cubeLength n]
+  suffices t : ∀ xs : List (List Bool), (∀ x ∈ xs, x.length = n) →
+      (xs.map (hits fs)).sum = xs.length from t _ (fun x hx => (memCube n x).mp hx)
+  intro xs
+  induction xs with
+  | nil => intro _; rfl
+  | cons x xs ih =>
+    intro len
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    rw [h x (len _ (List.mem_cons_self ..)),ih (fun x hx => len _ (List.mem_cons_of_mem _ hx))]
+    omega
+
 /-- Semantic soundness, separate from the size of an ER proof. -/
 theorem sound (π : Certificate n f) (ρ : ER.Valuation) : ¬ ER.model ρ f := by
   intro h

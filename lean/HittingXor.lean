@@ -72,3 +72,6 @@ import HittingXor.FullWordTransport
 import HittingXor.OriginalSaturation
 import HittingXor.CanonicalCover
 import HittingXor.CertificateProof
+import HittingXor.ActiveCoordinates
+import HittingXor.RankedProof
+import HittingXor.ExclusionBounds

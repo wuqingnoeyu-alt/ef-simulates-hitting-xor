@@ -461,3 +461,16 @@ import HittingXor
 #print axioms HittingXor.ER.emitPositiveCanonicalCover
 #print axioms HittingXor.ER.emitAffineRefutation
 #print axioms HittingXor.ER.emitAffineCompactBits
+#print axioms HittingXor.Affine.fullVolumeFromPointwise
+#print axioms HittingXor.Affine.activeRowEval
+#print axioms HittingXor.Affine.rankCertificate
+#print axioms HittingXor.Affine.namedWidth
+#print axioms HittingXor.Affine.rankNamedCertificate
+#print axioms HittingXor.Affine.rankedNamedBounded
+#print axioms HittingXor.Affine.expandInjective
+#print axioms HittingXor.ER.Refutation.rename
+#print axioms HittingXor.Affine.expandRankedCnf
+#print axioms HittingXor.ER.emitRankedAffineCompactBits
+#print axioms HittingXor.ER.emitOriginalNames
+#print axioms HittingXor.ER.exclusionBudgetPolynomial
+#print axioms HittingXor.ER.exclusionArenaPolynomial

@@ -47,7 +47,9 @@ The proof of the RUP bridge retains literals already in the target and resolves 
 ## Remaining obligations for the release
 
 1. Prove a fixed explicit polynomial for all recursive gate and trace budgets in the source size.
-2. Connect active-variable compression (including sparse original labels) and the original input encoding to those bounds, then charge the emitted compact bitstream and retained raw-variable dictionary. Only then mark v0.3 released.
+2. Charge the active projection, retained raw-variable dictionary, and compact stream to the original input encoding. Only then mark v0.3 released.
+
+Lean now checks that active width is at most the number of literal and nonzero coefficient occurrences, and that projection preserves pairwise disjointness, linked clauses and full volume. The inverse name map is injective even after extensions, and `emitOriginalNames` returns a refutation over the original CNF. The exclusion arena and step bounds are now independently verified as `44L^6` and `524288L^11` when their input dimensions are bounded by `L`. The other construction budgets and exact input/dictionary encodings still need their charges.
 
 ## Reproduce
 
@@ -59,4 +61,4 @@ lake build
 lake env lean NoSorryCheck.lean
 ```
 
-The audit covers 454 named declarations and allows only `propext`, `Classical.choice`, and `Quot.sound`. The compiled examples exercise a two-variable parity flat, contradictory affine rows, a three-row contradiction selected from two disjoint systems, full-flat exclusion with an unselected row that still affects the hit, equation entailment with an empty input arena, canonical exclusions shared across three flats, and linked original clauses of both literal signs, symbolic restriction, selected-input copying to real twin output IDs, a clear doubled-cap carry from the actual most significant bit, and a checked empty-clause proof from a unit trail. The unchanged [v0.2 verification report](verification.md) describes the independent DRAT/LRAT sample results, which are not a substitute for the general formalization.
+The audit covers 467 named declarations and allows only `propext`, `Classical.choice`, and `Quot.sound`. The compiled examples exercise a two-variable parity flat, contradictory affine rows, a three-row contradiction selected from two disjoint systems, full-flat exclusion with an unselected row that still affects the hit, equation entailment with an empty input arena, canonical exclusions shared across three flats, and linked original clauses of both literal signs, symbolic restriction, selected-input copying to real twin output IDs, a clear doubled-cap carry from the actual most significant bit, and a checked empty-clause proof from a unit trail. The unchanged [v0.2 verification report](verification.md) describes the independent DRAT/LRAT sample results, which are not a substitute for the general formalization.
