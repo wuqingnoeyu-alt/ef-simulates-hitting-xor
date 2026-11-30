@@ -86,3 +86,14 @@ import HittingXor
 #print axioms HittingXor.ER.emitParityConstant
 #print axioms HittingXor.ER.zeroSumCoordinates
 #print axioms HittingXor.ER.emitContradictoryAffinePair
+#print axioms HittingXor.ER.sharedParityColumn
+#print axioms HittingXor.ER.emitSharedColumn
+#print axioms HittingXor.ER.emitSharedParity
+#print axioms HittingXor.ER.seedSharedParity
+#print axioms HittingXor.ER.emitSelectedParity
+#print axioms HittingXor.ER.witnessTermScan
+#print axioms HittingXor.ER.emitRowAnd
+#print axioms HittingXor.ER.closeSharedContradiction
+#print axioms HittingXor.ER.emitSelectedConflict
+#print axioms HittingXor.ER.selectWitnessRowsLength
+#print axioms HittingXor.ER.emitDisjointSubconflict
