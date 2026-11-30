@@ -1,4 +1,5 @@
 import HittingXor.CanonicalHits
+import HittingXor.PrefixStages
 
 namespace HittingXor.ER
 
@@ -109,17 +110,99 @@ private theorem capWithSingletons (a : List Affine.System) (xs : List Affine.Equ
       max x.length (rectangleCap xs)
     rw [ih]
 
+def rawCoordinateOrder (n : Nat) (rev : Bool) : List Nat :=
+  if rev then (List.range n).reverse else List.range n
+
+def orientRow (n : Nat) (rev : Bool) (r : Affine.Equation) : Affine.Equation :=
+  if rev then Affine.reverseRow n r else r
+
+@[simp] theorem rawCoordinateOrderLength (n : Nat) (rev : Bool) :
+    (rawCoordinateOrder n rev).length = n := by cases rev <;> simp [rawCoordinateOrder]
+
+private theorem orderBound (n : Nat) (rev : Bool) (j : Nat) (m : j ∈ rawCoordinateOrder n rev) :
+    j < n := by cases rev <;> simpa [rawCoordinateOrder] using m
+
+private theorem orderOnce (n : Nat) (rev : Bool) (j : Nat) (small : j < n) :
+    ((rawCoordinateOrder n rev).filter (fun x => x == j)).length = 1 := by
+  cases rev <;> simpa [rawCoordinateOrder,List.filter_reverse] using rangeSingle n j small
+
+private theorem orientRhs (n : Nat) (rev : Bool) (row : Affine.Equation) :
+    (orientRow n rev row).rhs = row.rhs := by cases rev <;> rfl
+
+theorem orientHolds (n : Nat) (rev : Bool) (rows : Affine.System) (v : Valuation) :
+    Affine.holds (rows.map (orientRow n rev)) ((rawCoordinateOrder n rev).map v) =
+      Affine.holds rows (Affine.valWord n v) := by
+  cases rev
+  · simp [show orientRow n false = id from rfl,rawCoordinateOrder,allRawCoordinates]
+  · have h := Affine.reverseSystemHolds rows (Affine.valWord n v)
+    have len : (Affine.valWord n v).length = n := by simp [Affine.valWord]
+    simpa [len,orientRow,rawCoordinateOrder,List.map_reverse,allRawCoordinates] using h
+
+private theorem rawOrderRecovers (n : Nat) (rev : Bool) (x : List Bool) (size : x.length = n) :
+    ∃ v : Valuation, (rawCoordinateOrder n rev).map v = x := by
+  cases rev
+  · exact ⟨fun j => x[j]?.getD false,by
+      simpa [rawCoordinateOrder,allRawCoordinates] using valWordRecovers x n size⟩
+  · let v : Valuation := fun j => x.reverse[j]?.getD false
+    have h := congrArg List.reverse (valWordRecovers x.reverse n (by simpa using size))
+    exact ⟨v,by simpa [v,rawCoordinateOrder,List.map_reverse,allRawCoordinates] using h⟩
+
+private theorem oneCoordinateMap (n j : Nat) :
+    oneCoordinate n j = (List.range n).map (fun i => i == j) := by
+  unfold oneCoordinate
+  apply List.ext_getElem (by simp)
+  intro i h₁ h₂
+  simp [List.getElem_ofFn]
+
+private theorem padCoeffsExact (n : Nat) (as : List Bool) (len : as.length = n) :
+    Affine.padCoeffs n as = as := by
+  induction n generalizing as with
+  | zero =>
+    cases as with
+    | nil => rfl
+    | cons a rest => simp at len
+  | succ n ih =>
+    cases as with
+    | nil => simp at len
+    | cons a rest =>
+      have rt : rest.length = n := by simpa using len
+      simp [Affine.padCoeffs,ih rest rt]
+
+private theorem orientLiteralBits (n : Nat) (rev : Bool) (l : Lit) :
+    (orientRow n rev (litRow n l)).bits = (rawCoordinateOrder n rev).map (fun j => j == l.1) := by
+  cases rev
+  · exact oneCoordinateMap n l.1
+  · change (Affine.padCoeffs n (oneCoordinate n l.1)).reverse = ((List.range n).reverse.map (fun j => j == l.1))
+    rw [padCoeffsExact n _ (by simp [oneCoordinate]),oneCoordinateMap,List.map_reverse]
+
+private theorem originalLiteralHolds (n : Nat) (l : Lit) (small : l.1 < n) (v : Valuation) :
+    Affine.holds [litRow n l] (Affine.valWord n v) = (v l.1 == l.2) := by
+  have hlen : (Affine.valWord n v).length = n := by simp [Affine.valWord]
+  let i : Fin (Affine.valWord n v).length := ⟨l.1,by rw [hlen]; exact small⟩
+  have dot : Affine.dot (oneCoordinate n l.1) (Affine.valWord n v) = v l.1 := by
+    calc
+      _ = Affine.dot (oneCoordinate (Affine.valWord n v).length i.val) (Affine.valWord n v) := by
+        rw [show i.val = l.1 from rfl,hlen]
+      _ = (Affine.valWord n v)[i.val] := oneCoordinateDot _ i
+      _ = v l.1 := by simp [i,Affine.valWord,List.getElem_ofFn]
+  cases a : v l.1 <;> cases b : l.2 <;> simp [Affine.holds,Affine.ok,Affine.deficit,litRow,dot,Affine.bx,a,b]
+
+def exclusionArena (n k cap b jobs : Nat) : Nat :=
+  let rows := (k+b)*cap
+  2+n*(5*(rows+jobs*(rows+1)))+k*cap
+
 /-- From the actual affine certificate and original CNF, emit the
     negative units for linked clauses on the same canonical hit wires
     as the pairwise disjointness clauses. Positive coverage is separate. -/
-theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bounded n f)
+theorem emitCertificateExclusionsOriented (rev : Bool) (cert : Affine.Certificate n f) (bounded : Bounded n f)
     (M : Nat) (widthBound : ∀ c ∈ f, c.length ≤ M) :
     ∃ b q : Nat, b ≤ cert.flats.length*M ∧ q ≤ cert.flats.length*cert.flats.length+b ∧
     ∃ m, ∃ p : Circuit (n+2) m, ∃ hits : Wiring cert.flats.length m,
+      m ≤ n+exclusionArena n cert.flats.length (rectangleCap cert.flats) b q ∧
       (∀ v, v n = true → v (n+1) = false → ∀ i : Fin cert.flats.length,
         p.evaluate v (hits i).val = Affine.holds cert.flats[i.val] (Affine.valWord n v)) ∧
       ∃ g, ∃ e : Emission f g, Bounded m g ∧ [(n,true)] ∈ g ∧ [(n+1,false)] ∈ g ∧
-        (∀ i : Fin cert.flats.length, RowMask g (n+2) m (List.range n) cert.flats[i.val]
+        (∀ i : Fin cert.flats.length, RowMask g (n+2) m (rawCoordinateOrder n rev) (cert.flats[i.val].map (orientRow n rev))
           n (n+1) (hits i).val) ∧
         (∀ i j : Fin cert.flats.length, i.val < j.val →
           [((hits i).val,false),((hits j).val,false)] ∈ g) ∧
@@ -156,7 +239,7 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     simpa [List.map_map,Function.comp_apply] using capWithSingletons cert.flats (lits.map (fun il => litRow n il.2))
   have allLen : all.length = k+b := by simp [all,k,b]
   let r := all.length*cap
-  let rowData := rectangleRows all
+  let rowData := orientRow n rev ∘ rectangleRows all
   let flatIx : Fin k → Fin all.length := fun i => Fin.castLE (by simp [k,all]) i
   let atomIx : Fin b → Fin all.length := fun i => ⟨k+i.val,by have := i.isLt; simp [all,k,b] at *⟩
   have fullFlat (i : Fin k) : all[(flatIx i).val] = cert.flats[i.val] :=
@@ -167,18 +250,19 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     simp [List.getElem_map,Nat.add_sub_cancel_left,recAt]
     rfl
   let group : Fin k → List (Fin r) := fun i => rectangleGroup all (flatIx i)
-  have groupEq (i : Fin k) : addressedFlat rowData (group i) = cert.flats[i.val] := by
-    rw [rectangleSource,fullFlat]
+  have groupEq (i : Fin k) : addressedFlat rowData (group i) = cert.flats[i.val].map (orientRow n rev) := by
+    rw [← fullFlat i,← rectangleSource all (flatIx i)]
+    simp only [addressedFlat,rowData,group,List.map_map]
   let atoms : Fin b → AtomicRow r := fun i =>
     ⟨flatRowIndex all (atomIx i) ⟨0,by simp [fullAtom]⟩,(recAt i).2.1,(recAt i).2.2⟩
-  have atomRow (i : Fin b) : rowData (atoms i).row = litRow n (recAt i).2 := by
-    change rectangleRows all (flatRowIndex all (atomIx i) _) = _
+  have atomRow (i : Fin b) : rowData (atoms i).row = orientRow n rev (litRow n (recAt i).2) := by
+    change orientRow n rev (rectangleRows all (flatRowIndex all (atomIx i) _)) = _
     rw [rectangleRead]
     have e := congrArg (fun l : Affine.System => l[0]?.getD ⟨[],false⟩) (fullAtom i)
     change (all[(atomIx i).val])[0]?.getD ⟨[],false⟩ = litRow n (recAt i).2 at e
     have idx : 0 < all[(atomIx i).val].length := by simp [fullAtom]
     rw [List.getElem?_eq_getElem idx] at e
-    exact e
+    exact congrArg (orientRow n rev) e
   have rawBound (i : Fin b) : (atoms i).input < n :=
     bounded _ (link (recAt i).1).1 _ (litMem i)
   let pairs := flatPairs k
@@ -187,53 +271,48 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
   let jobs : Fin (q0+b) → Fin k × (Fin k ⊕ Fin b) :=
     Fin.addCases (fun j => ((onPair j).1,.inl (onPair j).2))
       (fun j => ((recAt j).1,.inr j))
-  let ws := List.range n
+  let ws := rawCoordinateOrder n rev
+  have wlen : ws.length = n := rawCoordinateOrderLength _ _
   have apart (j : Fin (q0+b)) : Affine.Apart ws.length (addressedFlat rowData (group (jobs j).1))
       (addressedFlat rowData (targetRows group atoms (jobs j).2)) := by
     refine Fin.addCases ?_ ?_ j
     · intro i
-      simp only [jobs,Fin.addCases_left,targetRows,groupEq,ws,List.length_range]
-      apply List.pairwise_iff_getElem.mp cert.disjoint
+      simp only [jobs,Fin.addCases_left,targetRows,groupEq]
+      intro x len good
+      obtain ⟨v,e⟩ := rawOrderRecovers n rev x (len.trans wlen)
+      rw [← e,orientHolds] at good ⊢
+      have ha := List.pairwise_iff_getElem.mp cert.disjoint
       have hm : onPair i ∈ flatPairs k := List.getElem_mem i.isLt
-      exact (memFlatPairs _ _).mp hm
+      have unroll := ha _ _ (onPair i).1.isLt (onPair i).2.isLt ((memFlatPairs _ _).mp hm)
+      exact unroll (Affine.valWord n v) (by simp [Affine.valWord]) good
     · intro i
-      simp only [jobs,Fin.addCases_right,targetRows,addressedFlat,List.map_cons,List.map_nil,atomRow,
-        ws,List.length_range]
-      have eq := groupEq (recAt i).1
-      rw [show List.map rowData (group (recAt i).1) = cert.flats[(recAt i).1.val] from eq]
-      intro x len h
-      let v : Valuation := fun j => x[j]?.getD false
-      have val : Affine.valWord n v = x := valWordRecovers x n len
-      have denied := (link (recAt i).1).2 v (by simpa [val] using h)
-      have inputDenial : v (recAt i).2.1 ≠ (recAt i).2.2 := by
-        intro l
-        exact denied ⟨_,litMem i,l⟩
-      let d : Fin x.length := ⟨(recAt i).2.1, by rw [len]; exact rawBound i⟩
-      have vEq : Affine.dot (oneCoordinate n (recAt i).2.1) x = v (recAt i).2.1 := by
-        rw [← len,show (recAt i).2.1 = d.val from rfl,oneCoordinateDot]
-        change x[d.val] = x[d.val]?.getD false
-        rw [List.getElem?_eq_getElem d.isLt]
-        rfl
-      change (Affine.ok (litRow n (recAt i).2) x && true) = false
-      simp [Affine.ok,Affine.deficit,litRow,vEq,Affine.bx,inputDenial]
+      simp only [jobs,Fin.addCases_right,targetRows,groupEq]
+      have atRow : addressedFlat rowData [(atoms i).row] = [litRow n (recAt i).2].map (orientRow n rev) := by
+        simp [addressedFlat,atomRow]
+      rw [atRow]
+      intro x len valid
+      obtain ⟨v,e⟩ := rawOrderRecovers n rev x (len.trans wlen)
+      rw [← e,orientHolds] at valid ⊢
+      rw [originalLiteralHolds n (recAt i).2 (rawBound i)]
+      have denied := (link (recAt i).1).2 v valid
+      have ne : v (recAt i).2.1 ≠ (recAt i).2.2 := by
+        intro h
+        exact denied ⟨_,litMem i,h⟩
+      simp [ne]
   have atomMask (i : Fin b) (j : Fin ws.length) :
       (rowData (atoms i).row).bits[j.val]?.getD false = (ws[j.val] == (atoms i).input) := by
-    rw [atomRow]
-    have limit : j.val < n := by simpa [ws] using j.isLt
-    change (oneCoordinate n (recAt i).2.1)[j.val]?.getD false =
-      ((List.range n)[j.val]'(by simpa using limit) == (recAt i).2.1)
-    have bound : j.val < (oneCoordinate n (recAt i).2.1).length := by
-      simpa [oneCoordinate] using limit
-    rw [List.getElem?_eq_getElem bound,List.getElem_range]
-    unfold oneCoordinate
-    rw [List.getElem_ofFn]
+    have jb : j.val < ((rawCoordinateOrder n rev).map (fun z => z == (recAt i).2.1)).length := by
+      rw [List.length_map]
+      exact j.isLt
+    rw [atomRow,orientLiteralBits,List.getElem?_eq_getElem jb,List.getElem_map]
     rfl
-  obtain ⟨m,p,hits,_,sem,g,e,bg,one,zero,mask,hjobs,ec⟩ := emitCanonicalTargets (f := f) ws rowData group atoms jobs apart
-    rawBound (fun i => by simp [atomRow,litRow,atoms]) atomMask (fun i => rangeSingle n _ (rawBound i))
-    cap (fun i => by
-      simp only [group,rectangleGroup,List.length_ofFn]
-      exact rectangleCapBound all _ (List.getElem_mem (flatIx i).isLt))
-    (fun j h => List.mem_range.mp h) bounded
+  obtain ⟨m,p,hits,shape,sem,g,e,bg,one,zero,mask,hjobs,ec⟩ :=
+    emitCanonicalTargets (f := f) ws rowData group atoms jobs apart
+      rawBound (fun i => by simp [atomRow,orientRhs,litRow,atoms]) atomMask
+      (fun i => orderOnce n rev _ (rawBound i)) cap (fun i => by
+        simp only [group,rectangleGroup,List.length_ofFn]
+        exact rectangleCapBound all _ (List.getElem_mem (flatIx i).isLt))
+      (orderBound n rev) bounded
   let cs := List.ofFn (fun i : Fin k => [((hits i).val,false)])
   have termJob (i : Fin k) (l : Lit) (hl : l ∈ src i) :
       [((hits i).val,false),flip l] ∈ g := by
@@ -272,10 +351,12 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     omega)
   obtain ⟨final,u,bu,uc,keep⟩ := t.keepArena bg
   have pairBound : q0 ≤ k*k := flatPairsLength k
-  refine ⟨b,q0+b,bBound,Nat.add_le_add_right pairBound b,m,p,hits,?_,final,e.append (.batch u .nil),
+  refine ⟨b,q0+b,bBound,Nat.add_le_add_right pairBound b,m,p,hits,?_,?_,final,e.append (.batch u .nil),
     bu,u.keep _ one,u.keep _ zero,?_,?_,?_,?_⟩
+  · rw [wlen,allLen,capEq] at shape
+    simpa [exclusionArena,Nat.add_assoc,k,show rectangleCap all = rectangleCap cert.flats from capEq] using shape
   · intro v one zero i
-    rw [sem v one zero i,groupEq,allRawCoordinates]
+    rw [sem v one zero i,groupEq,orientHolds]
   · intro i
     have h := (mask i).transport u.keep (Nat.le_refl _) (Nat.le_refl _)
     simpa only [groupEq,ws] using h
@@ -292,7 +373,6 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     exact keep _ h (by intro d hd; rw [List.mem_singleton.mp hd]; exact (hits i).isLt)
 
   · have clen : cs.length = k := by simp [cs]
-    have wlen : ws.length = n := List.length_range _
     rw [clen] at tc
     rw [wlen,allLen] at ec
     simp only [cap,show rectangleCap all = rectangleCap cert.flats from capEq] at ec
@@ -302,6 +382,27 @@ theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bou
     unfold exclusionBudget
     dsimp only
     omega
+
+theorem emitCertificateExclusions (cert : Affine.Certificate n f) (bounded : Bounded n f)
+    (M : Nat) (widthBound : ∀ c ∈ f, c.length ≤ M) :
+    ∃ b q : Nat, b ≤ cert.flats.length*M ∧ q ≤ cert.flats.length*cert.flats.length+b ∧
+    ∃ m, ∃ p : Circuit (n+2) m, ∃ hits : Wiring cert.flats.length m,
+      (∀ v, v n = true → v (n+1) = false → ∀ i : Fin cert.flats.length,
+        p.evaluate v (hits i).val = Affine.holds cert.flats[i.val] (Affine.valWord n v)) ∧
+      ∃ g, ∃ e : Emission f g, Bounded m g ∧ [(n,true)] ∈ g ∧ [(n+1,false)] ∈ g ∧
+        (∀ i : Fin cert.flats.length, RowMask g (n+2) m (List.range n) cert.flats[i.val]
+          n (n+1) (hits i).val) ∧
+        (∀ i j : Fin cert.flats.length, i.val < j.val →
+          [((hits i).val,false),((hits j).val,false)] ∈ g) ∧
+        (∀ i, [((hits i).val,false)] ∈ g) ∧
+        e.cost ≤ exclusionBudget n cert.flats.length (rectangleCap cert.flats) b q M := by
+  obtain ⟨b,q,bc,qc,m,p,hits,_,sem,g,e,bg,one,z,mask,pairs,negative,cost⟩ :=
+    emitCertificateExclusionsOriented false cert bounded M widthBound
+  have real : ∀ i : Fin cert.flats.length, RowMask g (n+2) m (List.range n) cert.flats[i.val]
+      n (n+1) (hits i).val := by
+    intro i
+    simpa [rawCoordinateOrder,show orientRow n false = id from rfl] using mask i
+  exact ⟨b,q,bc,qc,m,p,hits,sem,g,e,bg,one,z,real,pairs,negative,cost⟩
 
 private def rawRegression : Cnf := [[(0,true)],[(0,false)]]
 private def rawFlats : List Affine.System := [[⟨[true],false⟩],[⟨[true],true⟩]]

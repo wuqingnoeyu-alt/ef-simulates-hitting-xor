@@ -284,7 +284,7 @@ set_option maxRecDepth 8192 in
 /-- No overflow on one actual child of the final source boundary.
     The child words, comparator, and hit IDs are the same ones used
     in the preceding adaptive chain. -/
-theorem emitSourceLeafBelow (cert : Affine.Certificate n original) (ws : List Nat) (depth : ws.length+1 = n)
+theorem emitSourceLeafBelowAndCover (cert : Affine.Certificate n original) (ws : List Nat) (depth : ws.length+1 = n)
     (bit : Bool) (truth zeroId : Nat) (hi arena w : Nat) (arenaFits : hi ≤ arena) (wpos : 0 < w)
     (one : [(truth,true)] ∈ f) (z0 : [(zeroId,false)] ∈ f)
     (small : ∀ j ∈ ws, j < arena) (hf : Bounded arena f)
@@ -296,6 +296,8 @@ theorem emitSourceLeafBelow (cert : Affine.Certificate n original) (ws : List Na
     let cap := rectangleCap cert.flats
     ∃ fin g, ∃ em : Emission f g, arena ≤ fin ∧ Bounded fin g ∧
       [((flags (if bit then 3 else 2)).val,true)] ∈ g ∧
+      (∃ low high, (sums.side (branchTag bit)).raw = low::high ∧
+        (low,false)::((terms.map fun t => (t.childHit bit).val).reverse.map (·,true)) ∈ g) ∧
       fin ≤ arena+pairOnlyArena ws.length k cap ∧ em.cost ≤ leafReplayCost ws.length k cap w := by
   dsimp only
   let k := cert.flats.length
@@ -353,7 +355,17 @@ theorem emitSourceLeafBelow (cert : Affine.Certificate n original) (ws : List Na
       intro j hm
       rw [List.mem_singleton.mp hm]
       exact Nat.lt_of_lt_of_le (flags kFlag).isLt (Nat.le_trans arenaFits under))
-    refine ⟨fin,out,extend.append (.batch safe .nil),under,bh,ok,space,?_⟩
+    have coverStill : (low,false)::((terms.map fun t => (t.childHit bit).val).reverse.map (·,true)) ∈ out := by
+      apply inc _ (s.keep _ cover)
+      intro l hl
+      rcases List.mem_cons.mp hl with rfl | hh
+      · have h : low ∈ target.raw := by rw [eq]; simp
+        exact Nat.lt_of_lt_of_le (target.rawBound _ h)
+          (Nat.le_trans layer.lowerParent (Nat.le_trans layer.upperCap (Nat.le_trans arenaFits under)))
+      · obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hh
+        obtain ⟨t,ht,rfl⟩ := List.mem_map.mp (List.mem_reverse.mp hj)
+        exact Nat.lt_of_lt_of_le (oldIds t ht) under
+    refine ⟨fin,out,extend.append (.batch safe .nil),under,bh,ok,⟨low,high,eq,coverStill⟩,space,?_⟩
     rw [Emission.costAppend]
     simp only [Emission.cost,Nat.add_zero,cost,Trace.costThen]
     have termLen : terms.length = k := by simpa [k] using layer.sources.lengthEq
@@ -371,6 +383,24 @@ theorem emitSourceLeafBelow (cert : Affine.Certificate n original) (ws : List Na
       omega
     omega
 
+
+theorem emitSourceLeafBelow (cert : Affine.Certificate n original) (ws : List Nat) (depth : ws.length+1 = n)
+    (bit : Bool) (truth zeroId : Nat) (hi arena w : Nat) (arenaFits : hi ≤ arena) (wpos : 0 < w)
+    (one : [(truth,true)] ∈ f) (z0 : [(zeroId,false)] ∈ f)
+    (small : ∀ j ∈ ws, j < arena) (hf : Bounded arena f)
+    (flags : Fin 8 → Fin hi)
+    {terms : List (SourceCountTerm m w)} {sums : SplitCount m w}
+    (layer : CertificateFlaggedLayer f lo m p hi ws 0 w (cert.flats.map (Affine.stagePlan n 0))
+      terms sums truth zeroId parent (fun i => (flags i).val)) :
+    let k := cert.flats.length
+    let cap := rectangleCap cert.flats
+    ∃ fin g, ∃ em : Emission f g, arena ≤ fin ∧ Bounded fin g ∧
+      [((flags (if bit then 3 else 2)).val,true)] ∈ g ∧
+      fin ≤ arena+pairOnlyArena ws.length k cap ∧ em.cost ≤ leafReplayCost ws.length k cap w := by
+  dsimp only
+  obtain ⟨fin,g,e,up,bg,flag,_,sz,tc⟩ :=
+    emitSourceLeafBelowAndCover cert ws depth bit truth zeroId hi arena w arenaFits wpos one z0 small hf flags layer
+  exact ⟨fin,g,e,up,bg,flag,sz,tc⟩
 
 set_option maxRecDepth 8192 in
 /-- Both terminal children are bounded by one. The actual capped

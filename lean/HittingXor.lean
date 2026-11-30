@@ -66,3 +66,9 @@ import HittingXor.LeafPhysical
 import HittingXor.AdaptiveChain
 import HittingXor.LeafCap
 import HittingXor.SourceLeaf
+import HittingXor.CapSaturation
+import HittingXor.FixedBranches
+import HittingXor.FullWordTransport
+import HittingXor.OriginalSaturation
+import HittingXor.CanonicalCover
+import HittingXor.CertificateProof

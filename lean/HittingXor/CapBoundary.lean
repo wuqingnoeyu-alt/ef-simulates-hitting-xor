@@ -56,7 +56,7 @@ theorem capBitsLastClear (w u : Nat) (fit : u+1 < w) :
 def capTriples (a b c : List Nat) : List (Nat × Nat × Nat) :=
   ((a.zip b).zip c).map (fun (ab,c) => (ab.1,ab.2,c))
 
-private theorem capTriplesAB (a b c : List Nat) (h : (a.zip b).length ≤ c.length) :
+theorem capTriplesAB (a b c : List Nat) (h : (a.zip b).length ≤ c.length) :
     (capTriples a b c).map (fun x => (x.1,x.2.1)) = a.zip b := by
   simpa only [capTriples,List.map_map,Function.comp_def] using List.map_fst_zip (a.zip b) c h
 
@@ -64,7 +64,7 @@ private theorem capTriplesC (a b c : List Nat) (h : c.length ≤ (a.zip b).lengt
     (capTriples a b c).map (fun x => x.2.2) = c := by
   simpa only [capTriples,List.map_map,Function.comp_def] using List.map_snd_zip (a.zip b) c h
 
-private theorem capTriplesALeft (a b c : List Nat) (h : a.length = b.length) :
+theorem capTriplesALeft (a b c : List Nat) (h : a.length = b.length) :
     (capTriples a b c).map (fun x => ((x.1,true),(x.2.2,true))) =
       (a.map fun x => (x,true)).zip (c.map fun x => (x,true)) := by
   have first : (a.zip b).map (fun x => (x.1,true)) = a.map (fun x => (x,true)) := by
@@ -74,7 +74,7 @@ private theorem capTriplesALeft (a b c : List Nat) (h : a.length = b.length) :
   simp only [capTriples,List.map_map,Function.comp_def,Prod.map]
   rfl
 
-private theorem capTriplesBRight (a b c : List Nat) (h : a.length = b.length) :
+theorem capTriplesBRight (a b c : List Nat) (h : a.length = b.length) :
     (capTriples a b c).map (fun x => ((x.2.1,true),(x.2.2,true))) =
       (b.map fun x => (x,true)).zip (c.map fun x => (x,true)) := by
   have first : (a.zip b).map (fun x => (x.2,true)) = b.map (fun x => (x,true)) := by
@@ -93,7 +93,7 @@ theorem capTriplesBound (a b c : List Nat)
   obtain ⟨xr,yr⟩ := List.of_mem_zip xy
   exact ⟨ha _ xr, hb _ yr,hc _ zMem⟩
 
-private theorem capTripleLength (a b c : List Nat) (ha : a.length = w) (hb : b.length = w)
+theorem capTripleLength (a b c : List Nat) (ha : a.length = w) (hb : b.length = w)
     (hc : c.length = w) : (capTriples a b c).length = w := by
   simp [capTriples,ha,hb,hc,Nat.min_self]
 
@@ -350,13 +350,15 @@ private theorem widthWordNonempty (x : WidthWord k w) (h : 0 < w) : x.raw ≠ []
 set_option maxRecDepth 8192 in
 /-- The selected bit between two emitted boundaries identifies a real
     child count with the later parent count and then with its actual flag. -/
-theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : Nat) (sel : Nat) (bit : Bool)
+theorem linkSelectedBoundaryExternal (flats : List Affine.System) (ws : List Nat) (u : Nat) (sel : Nat) (bit : Bool)
     (old : CertificateFlaggedLayer f loA mA pA hiA ws (u+1) w
       (flats.map (Affine.stagePlan n (u+1))) xa sa truth z parentA flagsA)
     (next : CertificateFlaggedLayer f loB mB pB hiB (sel::ws) u w
       (flats.map (Affine.stagePlan n u)) xb sb truth z parentB flagsB)
     (one : [(truth,true)] ∈ f) (z0 : [(z,false)] ∈ f)
-    (between : hiA ≤ sel ∧ sel < loB) (positive : 0 < w) :
+    (ordered : hiA ≤ loB)
+    (firstSafe : sel < loA ∨ hiA ≤ sel) (secondSafe : sel < loB ∨ hiB ≤ sel)
+    (positive : 0 < w) :
     ∃ g, ∃ t : Trace f g,
       [(sel,!bit),(parentB,false),(flagsA (if bit then 3 else 2),true)] ∈ g ∧
       t.cost ≤ capAdjacentCost (flats.map (Affine.stagePlan n (u+1))) ws.length w := by
@@ -369,18 +371,35 @@ theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : N
     have range := old.termArenas t ht
     have a := old.upperCap
     have b := old.lowerParent
-    exact Or.inr (by omega)
+    rcases firstSafe with v|v
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
   have newSafe : ∀ t ∈ xb, sel < t.start ∨ t.finish ≤ sel := by
     intro t ht
-    have bound := (next.termArenas t ht).1
-    exact Or.inl (by omega)
-  have lastA : mA ≤ sel := by
-    have h := old.lowerParent
-    have k := old.upperCap
-    omega
-  have mBge : sel < mB := Nat.lt_of_lt_of_le between.2 next.lowerCount
+    have range := next.termArenas t ht
+    have a := next.upperCap
+    have b := next.lowerParent
+    rcases secondSafe with v|v
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
+  have countSafeA : sel < loA ∨ mA ≤ sel := by
+    have a := old.lowerParent
+    have b := old.upperCap
+    exact firstSafe.imp id (fun h => by omega)
+  have countSafeB : sel < loB ∨ mB ≤ sel := by
+    have a := next.lowerParent
+    have b := next.upperCap
+    exact secondSafe.imp id (fun h => by omega)
+  have oldFlagSafe : sel < pA ∨ hiA ≤ sel := by
+    have a := old.lowerParent
+    have b := old.lowerCount
+    exact firstSafe.imp (fun h => by omega) id
+  have newFlagSafe : sel < mB ∨ pB ≤ sel := by
+    have a := next.lowerCount
+    have b := next.upperCap
+    exact secondSafe.imp (fun h => by omega) (fun h => by omega)
   obtain ⟨mid,t,aligned,tc⟩ := emitAdjacentCountAlignment ws sel bit truth z one z0 old.sources
-    next.sources matchProjection oldSafe newSafe (Or.inr lastA) (Or.inl between.2) (old.folds (branchTag bit))
+    next.sources matchProjection oldSafe newSafe countSafeA countSafeB (old.folds (branchTag bit))
     (by simpa [SplitCount.side] using next.folds 0)
   let cap := capPins w (u+1) truth z
   have capNonempty : cap ≠ [] := by
@@ -390,7 +409,7 @@ theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : N
     omega
   have before := old.checked.retain t.keep
   have after := next.checked.retain t.keep
-  have ahead : hiA ≤ mB := by omega
+  have ahead : hiA ≤ mB := Nat.le_trans ordered next.lowerCount
   have pose (side : WidthWord mA w) : side.raw.length = w := by simp [WidthWord.raw,side.length]
   have lengthXA : xa.length = a.length := old.sources.lengthEq
   rw [lengthXA] at tc
@@ -403,7 +422,7 @@ theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : N
     have align : AlignedWires (GuardedWireEq mid [(sel,true)]) sa.left.raw sb.parent.raw := by
       simpa [SplitCount.side,branchTag] using aligned
     obtain ⟨g,r,e,rc⟩ := emitSelectedCapFlag sa.left.raw sb.parent.raw cap sel false
-      before.leftRun after.parentRun (Or.inl ahead) ⟨Or.inr between.1,Or.inl mBge⟩ align samePin
+      before.leftRun after.parentRun (Or.inl ahead) ⟨oldFlagSafe,newFlagSafe⟩ align samePin
       ⟨widthWordNonempty _ positive,widthWordNonempty _ positive,capNonempty⟩
     exact ⟨g,t.thenDo r,e,by
       rw [Trace.costThen]
@@ -415,7 +434,7 @@ theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : N
     have align : AlignedWires (GuardedWireEq mid [(sel,false)]) sa.right.raw sb.parent.raw := by
       simpa [SplitCount.side,branchTag] using aligned
     obtain ⟨g,r,e,rc⟩ := emitSelectedCapFlag sa.right.raw sb.parent.raw cap sel true
-      before.rightRun after.parentRun (Or.inl ahead) ⟨Or.inr between.1,Or.inl mBge⟩ align samePin
+      before.rightRun after.parentRun (Or.inl ahead) ⟨oldFlagSafe,newFlagSafe⟩ align samePin
       ⟨widthWordNonempty _ positive,widthWordNonempty _ positive,capNonempty⟩
     exact ⟨g,t.thenDo r,e,by
       rw [Trace.costThen]
@@ -424,6 +443,19 @@ theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : N
       unfold capAdjacentCost
       omega⟩
 
+
+theorem linkSelectedBoundary (flats : List Affine.System) (ws : List Nat) (u : Nat) (sel : Nat) (bit : Bool)
+    (old : CertificateFlaggedLayer f loA mA pA hiA ws (u+1) w
+      (flats.map (Affine.stagePlan n (u+1))) xa sa truth z parentA flagsA)
+    (next : CertificateFlaggedLayer f loB mB pB hiB (sel::ws) u w
+      (flats.map (Affine.stagePlan n u)) xb sb truth z parentB flagsB)
+    (one : [(truth,true)] ∈ f) (z0 : [(z,false)] ∈ f)
+    (between : hiA ≤ sel ∧ sel < loB) (positive : 0 < w) :
+    ∃ g, ∃ t : Trace f g,
+      [(sel,!bit),(parentB,false),(flagsA (if bit then 3 else 2),true)] ∈ g ∧
+      t.cost ≤ capAdjacentCost (flats.map (Affine.stagePlan n (u+1))) ws.length w :=
+  linkSelectedBoundaryExternal flats ws u sel bit old next one z0
+    (Nat.le_of_lt (Nat.lt_of_le_of_lt between.1 between.2)) (Or.inr between.1) (Or.inl between.2) positive
 
 theorem linkAdaptiveBoundaries (flats : List Affine.System) (ws : List Nat) (u sel : Nat)
     (old : CertificateFlaggedLayer f loA mA pA hiA ws (u+1) w
