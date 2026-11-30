@@ -184,3 +184,10 @@ import HittingXor
 #print axioms HittingXor.ER.clearTopCarryRegression
 #print axioms HittingXor.ER.splitMaskBits
 #print axioms HittingXor.ER.splitMaskTrace
+#print axioms HittingXor.ER.compact_mem
+#print axioms HittingXor.ER.compact_length
+#print axioms HittingXor.ER.CompactTrace.models
+#print axioms HittingXor.ER.CompactTrace.width
+#print axioms HittingXor.ER.CompactTrace.lengthEq
+#print axioms HittingXor.ER.Trace.replayCompact
+#print axioms HittingXor.ER.Trace.compactRefutation
