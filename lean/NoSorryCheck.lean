@@ -106,3 +106,12 @@ import HittingXor
 #print axioms HittingXor.ER.emitBooleanSeeds
 #print axioms HittingXor.ER.emitFlatConflictFromCnf
 #print axioms HittingXor.ER.emitFlatEntailmentFromCnf
+#print axioms HittingXor.ER.multiBitsLocal
+#print axioms HittingXor.ER.networkRulesLength
+#print axioms HittingXor.ER.emitMultiParity
+#print axioms HittingXor.ER.multiTermScan
+#print axioms HittingXor.ER.emitHitFamily
+#print axioms HittingXor.ER.sharedPairSelector
+#print axioms HittingXor.ER.emitCanonicalExclusions
+#print axioms HittingXor.ER.flatPairsLength
+#print axioms HittingXor.ER.emitAllFlatExclusions

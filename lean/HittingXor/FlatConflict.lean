@@ -134,7 +134,7 @@ theorem emitTwoHits (a b : List (Fin n)) (truth : Fin n) :
     equation is false, so selection never alters either flat gate. -/
 theorem propagateSelectedZero (guards : Clause) (w : Wiring (2*r+1) n) (choose : Fin r → Bool)
     (start : [((w (prefixLane r 0 (Nat.zero_le _))).val,false)] ∈ f)
-    (terms : ∀ i : Fin r, ((w (termLane i)).val,false)::guards ∈ f)
+    (terms : ∀ i : Fin r, choose i = true → ((w (termLane i)).val,false)::guards ∈ f)
     (steps : ∀ i : Fin r,
       [((w (prefixLane r (i.val+1) i.isLt)).val,false),
        ((w (prefixLane r i.val (Nat.le_of_lt i.isLt))).val,true),((w (pickedTerm choose i)).val,true)] ∈ f) :
@@ -154,7 +154,7 @@ theorem propagateSelectedZero (guards : Clause) (w : Wiring (2*r+1) n) (choose :
       have term : ((w (pickedTerm choose j)).val,false)::guards ∈ g := by
         cases h : choose j with
         | false => simpa [pickedTerm,h] using t.keep _ (List.mem_cons_self c f)
-        | true => simpa [pickedTerm,h] using t.keep _ (init.keep _ (terms j))
+        | true => simpa [pickedTerm,h] using t.keep _ (init.keep _ (terms j h))
       obtain ⟨out,u,current,uc⟩ := guardedXorZero guards
         (w (prefixLane r i (Nat.le_of_lt lt))).val (w (pickedTerm choose j)).val
         (w (prefixLane r (i+1) hi)).val prev term (t.keep _ (init.keep _ (steps j)))
@@ -274,7 +274,7 @@ theorem emitFlatConflict (ws : List Nat) (a b : Affine.System)
         omega
       rw [eq]
   obtain ⟨endF,z,lastZero,zc⟩ := propagateSelectedZero guards w choose
-    (preserve _ first) projection (fun i => preserve _ (step i))
+    (preserve _ first) (fun i _ => projection i) (fun i => preserve _ (step i))
   let final : Trace endF (guards::endF) := .res (s := true) (z.keep _ (preserve _ lastUnit)) lastZero .nil
   let all := p.thenDo q
   let defs := q.output (p.output f)
