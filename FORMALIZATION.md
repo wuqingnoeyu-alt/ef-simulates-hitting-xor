@@ -1,0 +1,34 @@
+# v0.3 formalization: verified foundations
+
+This branch advances the Lean proof of the uniform Extended Resolution simulation. It is not a v0.3 release and does not yet state the unconditional simulation theorem.
+
+## What the kernel checks
+
+| Layer | Checked result | Boundary |
+|---|---|---|
+| Affine elimination | `Affine.countCorrect`, `prefixSplit`, `countShape`: column elimination computes exactly the number of completions, and nonzero counts are powers of two. | The enumeration is a specification, not the elimination algorithm. |
+| Standard certificate | `Affine.covers`, `sound`: pairwise disjointness and full volume force exactly one hit, and weakening yields CNF unsatisfiability. | Semantic soundness, not an ER proof-size bound. |
+| Witnesses | `Affine.inconsistencyWitness`, `disjointWitness`, `entailmentWitness`: compressed GF(2) coefficients of the stated length, obtained without assuming they are part of a legal input. | The theorems establish identities for every assignment on the specified cube; they do not yet emit clauses for those identities. |
+| Symbolic projection | `Affine.symbolicPrefix`, `advanceAtBoundary`, `projectionSize`: a fixed shift and projected affine system work for all assignments of the fixed bits, with the original row count. | With reversed variable order the symbolic fixed suffix is the original prefix; this Lean eliminator is not an assertion that the JavaScript backend and Lean are line-for-line identical. |
+| Syntactic steps | `ER.rupResolution`, `rupEmpty`, `Cut.build`, `GateEvaluations.linearBudget`: explicit unit reasons and bounded local cuts compile to ordinary resolution and weakening. | Bounds are in supplied witness size and cut depth, not yet in the original affine certificate size. |
+| Proof assembly | `ER.refuteOverfull`, `propagateFull`, `closeCover`, `finishEmission`: compose explicit local clauses and gate extensions with linear costs and a real `ER.Refutation`. | The local clauses must already have been emitted. They are not hypotheses added to the standard certificate. |
+
+The proof of the RUP bridge retains literals already in the target and resolves away blockers justified by earlier forced units. A reason with (k) blockers costs at most (3k+1) added clauses. A depth-(d) cut with leaf budget (B) costs at most ((B+2)2^d-2) in this step metric. A chain ending in a checked leaf does not unfold the two-branch search tree. These bounds are kernel-checked and explicitly do not count an unrestricted cut as polynomial.
+
+## Remaining obligations for the release
+
+1. Instantiate the gate-level proof batches in Lean for the affine parity masks and the fixed-width addition/comparison templates, including shared substitutions on selected prefix wires.
+2. From the standard certificate alone, construct the whole `ER.Emission`. In particular, neither the local count identities nor their clausal derivations may be new hypotheses of the final theorem.
+3. Charge extensions, clause lengths and variable identifiers to the encoded original input, and prove a fixed explicit polynomial bound for the resulting refutation. Only then align the final paper and mark v0.3 released.
+
+## Reproduce
+
+Use Lean 4.16.0 (the workspace pin), then:
+
+```sh
+cd lean
+lake build
+lake env lean NoSorryCheck.lean
+```
+
+The audit covers 25 named declarations and allows only `propext`, `Classical.choice`, and `Quot.sound`. The compiled examples exercise a two-variable parity flat, contradictory affine rows, symbolic restriction, and a checked empty-clause proof from a unit trail. The unchanged [v0.2 verification report](verification.md) describes the independent DRAT/LRAT sample results, which are not a substitute for the general formalization.

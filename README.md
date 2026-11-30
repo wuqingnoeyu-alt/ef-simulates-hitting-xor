@@ -4,7 +4,8 @@ This repository gives a constructive proof that Extended Frege can efficiently t
 
 - [Proof](proof.md): affine consistency, uniform arithmetic derivations, one-branch descent, coverage and polynomial size.
 - [Compiler and certificate format](SPEC.md): original DIMACS + JSON → DRAT; DRAT-trim elaborates LRAT for CakeML replay.
-- [Verification and limits](verification.md): research status, test commands, and what is not yet formally proved.
+- [Verification and limits](verification.md): independently replayed v0.2 results.
+- [Lean formalization status](FORMALIZATION.md): kernel-checked v0.3 foundations and the remaining general compiler theorem.
 
 ```sh
 node verify.mjs
